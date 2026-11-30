@@ -2,7 +2,7 @@
 # FastAPI (BSD-3), Uvicorn (BSD-3), Pydantic (MIT),
 # python-multipart (BSD-3), MinIO client (Apache-2.0), aiosqlite (MIT).
 fastapi>=0.115
-uvicorn[standard]>=0.30
+uvicorn[standard]>=0.54.0
 python-multipart>=0.0.9
 minio>=7.2
 aiosqlite>=0.22.1
