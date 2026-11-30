@@ -4,7 +4,7 @@
 fastapi>=0.115
 uvicorn[standard]>=0.30
 python-multipart>=0.0.9
-minio>=7.2
+minio>=7.2.20
 aiosqlite>=0.22.1
 
 # Security
