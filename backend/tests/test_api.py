@@ -3,26 +3,55 @@
 Covers: send, retrieve, item info, file download, delete, stats, health.
 """
 
+import base64
 import io
 import time
+
+import pytest
 
 
 class TestSendEndpoint:
     """Tests for POST /api/send."""
 
     async def test_send_text_success(self, client):
-        """Sending plain text returns a 12-char code."""
+        """Sending plain text returns a 6-digit code."""
         resp = await client.post(
             "/api/send",
             data={"kind": "text", "text": "hello world", "ttl": "300"},
         )
         assert resp.status_code == 200
         data = resp.json()
-        assert len(data["code"]) == 12
+        assert len(data["code"]) == 6
+        assert data["code"].isdigit()
         assert data["kind"] == "text"
         assert data["size"] == len("hello world")
         assert data["ttl"] == 300
         assert data["one_shot"] is False
+
+    async def test_send_returns_qr_code_for_retrieve_url(self, client, monkeypatch):
+        """The QR code is a base64 PNG that encodes <frontend_host>/?code=<code>."""
+        from app.api import items
+        from app.config import settings
+
+        encoded = []
+        real_make = items.qrcode.make
+
+        def _spy(data, **kwargs):
+            encoded.append(data)
+            return real_make(data, **kwargs)
+
+        monkeypatch.setattr(items.qrcode, "make", _spy)
+        resp = await client.post(
+            "/api/send",
+            files={"file": ("a.txt", io.BytesIO(b"qr me"), "text/plain")},
+            data={"kind": "file"},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert len(data["code"]) == 6 and data["code"].isdigit()
+        png = base64.b64decode(data["qr_code"], validate=True)
+        assert png.startswith(b"\x89PNG\r\n\x1a\n")
+        assert encoded == [f"{settings.frontend_host}/?code={data['code']}"]
 
     async def test_send_text_default_ttl(self, client):
         """Text send without ttl uses default."""
@@ -101,13 +130,14 @@ class TestRetrieveEndpoint:
         assert data["text"] == "retrieve me"
 
     async def test_retrieve_invalid_format(self, client):
-        """Non-12-char code returns 400."""
-        resp = await client.get("/api/retrieve/short")
-        assert resp.status_code == 400
+        """Anything but 6 digits returns 400."""
+        for code in ("short", "12345", "1234567", "abcdef", "AAAAAAAAAAAA"):
+            resp = await client.get(f"/api/retrieve/{code}")
+            assert resp.status_code == 400, code
 
     async def test_retrieve_nonexistent_code(self, client):
-        """Unknown 12-char code returns 404."""
-        resp = await client.get("/api/retrieve/AAAAAAAAAAAA")
+        """Unknown 6-digit code returns 404."""
+        resp = await client.get("/api/retrieve/000000")
         assert resp.status_code == 404
 
     async def test_retrieve_expired_code(self, client):
@@ -176,7 +206,7 @@ class TestFileDownloadEndpoint:
 
     async def test_download_nonexistent(self, client):
         """Downloading unknown code returns 404."""
-        resp = await client.get("/api/file/AAAAAAAAAAAA")
+        resp = await client.get("/api/file/000000")
         assert resp.status_code == 404
 
 
@@ -196,6 +226,124 @@ class TestDeleteEndpoint:
 
         resp = await client.get(f"/api/retrieve/{code}")
         assert resp.status_code == 404
+
+
+PASSWORD = "s3cret-pass"
+SECRET = b"protected file contents"
+
+# Every endpoint that reads or deletes one item: (method, path, status on success)
+GUARDED = [
+    pytest.param("GET", "/api/file/{}", 200, id="download"),
+    pytest.param("GET", "/api/item/{}", 200, id="info"),
+    pytest.param("DELETE", "/api/item/{}", 204, id="delete"),
+]
+
+
+async def _send_protected(client, **extra):
+    resp = await client.post(
+        "/api/send",
+        data={"kind": "file", "password": PASSWORD, **extra},
+        files={"file": ("secret-name.txt", io.BytesIO(SECRET), "text/plain")},
+    )
+    assert resp.status_code == 200
+    return resp.json()["code"]
+
+
+class TestPasswordProtection:
+    """A protected item needs its password on every endpoint, not only retrieve."""
+
+    @pytest.mark.parametrize("method,path,ok", GUARDED)
+    async def test_missing_or_wrong_password_is_rejected(self, client, method, path, ok):
+        code = await _send_protected(client)
+        url = path.format(code)
+
+        for params in ({}, {"password": "wrong"}, {"password": ""}):
+            resp = await client.request(method, url, params=params)
+            assert resp.status_code == 401, params
+            assert SECRET not in resp.content
+            assert b"secret-name" not in resp.content
+
+        # Nothing was deleted or burned, and the right password works.
+        resp = await client.request(method, url, params={"password": PASSWORD})
+        assert resp.status_code == ok
+        if path.startswith("/api/file"):
+            assert resp.content == SECRET
+
+    async def test_delete_with_password_removes_item(self, client):
+        code = await _send_protected(client)
+        await client.delete(f"/api/item/{code}", params={"password": PASSWORD})
+        resp = await client.get(f"/api/retrieve/{code}", params={"password": PASSWORD})
+        assert resp.status_code == 404
+
+    @pytest.mark.parametrize("method,path,ok", GUARDED)
+    async def test_wrong_passwords_lock_the_item(self, client, method, path, ok):
+        code = await _send_protected(client)
+        url = path.format(code)
+
+        for _ in range(4):
+            resp = await client.request(method, url, params={"password": "wrong"})
+            assert resp.status_code == 401
+        resp = await client.request(method, url, params={"password": "wrong"})
+        assert resp.status_code == 423
+        assert resp.headers["Retry-After"] == "300"
+
+        # Locked everywhere, even with the right password.
+        for m, p in (("GET", "/api/retrieve/{}"), ("GET", "/api/file/{}"),
+                     ("GET", "/api/item/{}"), ("DELETE", "/api/item/{}")):
+            resp = await client.request(m, p.format(code), params={"password": PASSWORD})
+            assert resp.status_code == 423, (m, p)
+
+    async def test_attempts_are_counted_across_endpoints(self, client):
+        code = await _send_protected(client)
+        wrong = {"password": "wrong"}
+        statuses = [
+            (await client.get(f"/api/retrieve/{code}", params=wrong)).status_code,
+            (await client.get(f"/api/file/{code}", params=wrong)).status_code,
+            (await client.get(f"/api/item/{code}", params=wrong)).status_code,
+            (await client.delete(f"/api/item/{code}", params=wrong)).status_code,
+            (await client.get(f"/api/file/{code}", params=wrong)).status_code,
+        ]
+        assert statuses == [401, 401, 401, 401, 423]
+
+    async def test_correct_password_resets_failed_attempts(self, client):
+        code = await _send_protected(client)
+        for _ in range(2):
+            for _ in range(4):
+                resp = await client.get(f"/api/file/{code}", params={"password": "wrong"})
+                assert resp.status_code == 401
+            resp = await client.get(f"/api/file/{code}", params={"password": PASSWORD})
+            assert resp.status_code == 200
+
+    async def test_wrong_password_does_not_burn_one_shot(self, client):
+        code = await _send_protected(client, one_shot="1")
+        await client.get(f"/api/file/{code}", params={"password": "wrong"})
+        resp = await client.get(f"/api/file/{code}", params={"password": PASSWORD})
+        assert resp.status_code == 200
+        assert resp.content == SECRET
+        resp = await client.get(f"/api/file/{code}", params={"password": PASSWORD})
+        assert resp.status_code == 404
+
+    async def test_over_long_password_is_just_wrong(self, client):
+        """bcrypt rejects more than 72 bytes; that must not become a 500."""
+        code = await _send_protected(client)
+        resp = await client.get(f"/api/file/{code}", params={"password": "x" * 100})
+        assert resp.status_code == 401
+
+    async def test_reused_code_does_not_inherit_old_password_state(self, client, monkeypatch):
+        """A cached row of an earlier item must not unlock a newer protected one."""
+        from app.api import items
+
+        monkeypatch.setattr(items, "_gen_code", lambda: "424242")
+        await client.post("/api/send", data={"kind": "text", "text": "old", "one_shot": "1"})
+        assert (await client.get("/api/retrieve/424242")).status_code == 200
+        assert (await client.get("/api/retrieve/424242")).status_code == 410
+
+        await client.post(
+            "/api/send", data={"kind": "text", "text": "new secret", "password": PASSWORD}
+        )
+        resp = await client.get("/api/retrieve/424242")
+        await client.delete("/api/item/424242", params={"password": PASSWORD})
+        assert resp.status_code == 401
 
 
 class TestStatsEndpoint:

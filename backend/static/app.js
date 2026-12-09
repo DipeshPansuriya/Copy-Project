@@ -38,6 +38,7 @@
     retrieveName: $("#retrieve-name"),
     retrieveCountdown: $("#retrieve-countdown"),
     retrieveKind: $("#retrieve-kind"),
+    retrievePassword: $("#retrieve-password"),
   };
 
   // ---------------- tabs ----------------
@@ -182,29 +183,89 @@
   // ---------------- retrieve ----------------
   let retrieveTimer = null;
   els.retrieveInput.addEventListener("input", (e) => {
-    // Codes are 12 chars, case-sensitive alphanumeric. Strip anything else.
-    e.target.value = e.target.value.replace(/[^A-Za-z0-9]/g, "").slice(0, 12);
+    // Codes are 6 digits. Strip anything else.
+    e.target.value = e.target.value.replace(/[^0-9]/g, "").slice(0, 6);
     els.retrieveResult.hidden = true;
     els.retrieveError.hidden = true;
+    resetPassword();
     if (retrieveTimer) clearInterval(retrieveTimer);
   });
 
   els.retrieveBtn.addEventListener("click", () => {
     const code = els.retrieveInput.value.trim();
-    if (!/^[A-Za-z0-9]{12}$/.test(code)) {
-      showRetrieveError("Please enter the full 12-character code.");
+    if (!/^[0-9]{6}$/.test(code)) {
+      showRetrieveError("Please enter the full 6-digit code.");
       return;
     }
-    fetchCode(code);
+    fetchCode(code, els.retrievePassword.value);
   });
-  els.retrieveInput.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") els.retrieveBtn.click();
+  [els.retrieveInput, els.retrievePassword].forEach((input) => {
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") els.retrieveBtn.click();
+    });
   });
 
-  async function fetchCode(code) {
+  // The password is held in memory only, and sent via header so it
+  // never lands in the page URL, a link, or the browser's download history.
+  function fetchWithAuth(url, options = {}) {
+    const headers = { ...options.headers, "X-Clip-Password": els.retrievePassword.value };
+    return fetch(url, { ...options, headers });
+  }
+
+  const errorDetail = async (res, fallback) =>
+    (await res.json().catch(() => ({}))).detail || fallback;
+
+  function resetPassword() {
+    els.retrievePassword.value = "";
+    els.retrievePassword.hidden = true;
+  }
+
+  const blobUrls = [];
+  const releaseBlobUrls = () => blobUrls.splice(0).forEach((url) => URL.revokeObjectURL(url));
+
+  // Loader for one protected item's blob URL. It requests the file at most once,
+  // so a one-shot item can still be saved after its preview consumed it.
+  function protectedFile(code, password) {
+    let pending = null;
+    const request = async () => {
+      const res = await fetchWithAuth(`/api/file/${encodeURIComponent(code)}`);
+      if (!res.ok) throw new Error(await errorDetail(res, `Download failed (${res.status})`));
+      const url = URL.createObjectURL(await res.blob());
+      blobUrls.push(url);
+      return url;
+    };
+    return () => (pending ??= request().catch((err) => { pending = null; throw err; }));
+  }
+
+  async function deleteEntry(code, password) {
+    if (!confirm("Delete this clipboard entry now?")) return;
+    const res = await fetchWithAuth(`/api/item/${encodeURIComponent(code)}`, { method: "DELETE" });
+    // 404 / 410 mean it is already gone.
+    if (res.ok || res.status === 404 || res.status === 410) {
+      releaseBlobUrls();
+      showRetrieveError("Deleted.");
+    } else {
+      showRetrieveError(await errorDetail(res, `Delete failed (${res.status})`));
+    }
+  }
+
+  async function fetchCode(code, password) {
     els.retrieveBtn.disabled = true;
+    releaseBlobUrls();
     try {
-      const res = await fetch(`/api/retrieve/${encodeURIComponent(code)}`);
+      const res = await fetchWithAuth(`/api/retrieve/${encodeURIComponent(code)}`);
+      if (res.status === 401) {
+        els.retrievePassword.hidden = false;
+        els.retrievePassword.focus();
+        showRetrieveError(password
+          ? "Incorrect password."
+          : "This item is password-protected. Enter the password and press Retrieve.");
+        return;
+      }
+      if (res.status === 423) {
+        showRetrieveError(await errorDetail(res, "This item is temporarily locked."));
+        return;
+      }
       if (res.status === 410) {
         showRetrieveError("This code has expired and its content was deleted.");
         return;
@@ -215,6 +276,12 @@
       }
       if (!res.ok) throw new Error(`Lookup failed (${res.status})`);
       const data = await res.json();
+      // The field only appears after a 401, so a value means the item is protected.
+      resetPassword();
+      const fileUrl = `/api/file/${encodeURIComponent(code)}`;
+      const loadFile = password ? protectedFile(code, password) : null;
+      // Fetched before the result is shown, so the previous item never stays on screen.
+      const imageSrc = data.item.kind !== "image" ? null : loadFile ? await loadFile() : fileUrl;
 
       els.retrieveResult.hidden = false;
       els.retrieveError.hidden = true;
@@ -224,11 +291,10 @@
       if (data.item.kind === "text") {
         els.retrieveContent.innerHTML = `<pre>${escapeHtml(data.text ?? "")}</pre>`;
         els.retrieveName.textContent = "Text snippet";
-        buildTextActions(data);
+        buildTextActions(data, password);
       } else {
-        const fileUrl = `/api/file/${encodeURIComponent(code)}`;
         if (data.item.kind === "image") {
-          els.retrieveContent.innerHTML = `<img src="${fileUrl}" alt="${escapeHtml(data.item.filename)}" loading="lazy">`;
+          els.retrieveContent.innerHTML = `<img src="${imageSrc}" alt="${escapeHtml(data.item.filename)}" loading="lazy">`;
         } else {
           els.retrieveContent.innerHTML = `
             <div style="display:flex;align-items:center;gap:1rem;">
@@ -238,7 +304,7 @@
             </div>`;
         }
         els.retrieveName.textContent = data.item.filename || "Attachment";
-        buildFileActions(fileUrl, data.item);
+        buildFileActions(fileUrl, data.item, password, loadFile);
       }
       startCountdown(els.retrieveCountdown, new Date(data.item.expires_at));
     } catch (err) {
@@ -254,7 +320,7 @@
     els.retrieveResult.hidden = true;
   }
 
-  function buildTextActions(data) {
+  function buildTextActions(data, password) {
     els.retrieveActions.innerHTML = `
       <button class="btn btn--primary" id="copy-text" type="button">📋 Copy text</button>
       <button class="btn btn--ghost" id="delete-text" type="button">🗑️ Delete now</button>
@@ -266,28 +332,33 @@
       btn.textContent = "Copied!";
       setTimeout(() => btn.textContent = old, 1200);
     });
-    $("#delete-text").addEventListener("click", async () => {
-      if (!confirm("Delete this clipboard entry now?")) return;
-      await fetch(`/api/item/${encodeURIComponent(data.item.code)}`, { method: "DELETE" });
-      els.retrieveResult.hidden = true;
-      showRetrieveError("Deleted.");
-    });
+    $("#delete-text").addEventListener("click", () => deleteEntry(data.item.code, password));
   }
 
-  function buildFileActions(fileUrl, item) {
+  function buildFileActions(fileUrl, item, password, loadFile) {
+    const download = loadFile
+      ? `<button class="btn btn--primary" id="download-file" type="button">⬇️ Download</button>`
+      : `<a href="${fileUrl}" download="${item.filename || item.code}" class="btn btn--primary">⬇️ Download</a>`;
     els.retrieveActions.innerHTML = `
-      <a href="${fileUrl}" download="${item.filename || item.code}" class="btn btn--primary">⬇️ Download</a>
+      ${download}
       ${item.one_shot ? "" : `<button class="btn btn--ghost" id="delete-file" type="button">🗑️ Delete now</button>`}
     `;
-    const del = $("#delete-file");
-    if (del) {
-      del.addEventListener("click", async () => {
-        if (!confirm("Delete this clipboard entry now?")) return;
-        await fetch(`/api/item/${encodeURIComponent(item.code)}`, { method: "DELETE" });
-        els.retrieveResult.hidden = true;
-        showRetrieveError("Deleted.");
-      });
-    }
+    $("#download-file")?.addEventListener("click", async () => {
+      try {
+        const link = document.createElement("a");
+        link.href = await loadFile();
+        link.download = decodeFilename(item.filename) || item.code;
+        link.click();
+      } catch (err) {
+        showRetrieveError(err.message);
+      }
+    });
+    $("#delete-file")?.addEventListener("click", () => deleteEntry(item.code, password));
+  }
+
+  // The API returns filenames percent-encoded.
+  function decodeFilename(name) {
+    try { return decodeURIComponent(name || ""); } catch { return name; }
   }
 
   // ---------------- countdown ----------------
@@ -353,8 +424,8 @@
 
   // prefill code from ?code= querystring (optional; avoid sharing URLs with codes)
   const params = new URLSearchParams(location.search);
-  const prefill = (params.get("code") || "").replace(/[^A-Za-z0-9]/g, "").slice(0, 12);
-  if (prefill.length === 12) {
+  const prefill = (params.get("code") || "").replace(/[^0-9]/g, "").slice(0, 6);
+  if (prefill.length === 6) {
     els.retrieveInput.value = prefill;
     els.retrieveBtn.click();
   }

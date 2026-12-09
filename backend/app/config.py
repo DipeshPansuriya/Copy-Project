@@ -52,6 +52,9 @@ class Settings:
     # Allowed CORS origins. Comma-separated. Default "*" (dev); restrict in prod.
     cors_origins: str = os.getenv("CLIP_CORS_ORIGINS", "*")
 
+    # Public base URL encoded in the QR code; set your domain in production.
+    frontend_host: str = os.getenv("CLIP_FRONTEND_HOST", "http://localhost:8000").rstrip("/")
+
     # Rate limits (slowapi format, e.g. "10/minute").
     rate_limit_send: str = os.getenv("CLIP_RATE_LIMIT_SEND", "20/minute")
     rate_limit_retrieve: str = os.getenv("CLIP_RATE_LIMIT_RETRIEVE", "30/minute")
@@ -70,6 +73,27 @@ class Settings:
     admin_enabled: bool = _env_bool("CLIP_ADMIN_ENABLED", True)
     admin_username: str = os.getenv("CLIP_ADMIN_USERNAME", "admin")
     admin_password: str = os.getenv("CLIP_ADMIN_PASSWORD", "admin")  # ⚠️ change in production!
+
+    # --- Code / upload settings -----------------------------------------------
+
+    code_length: int = 6
+    code_chars: str = "0123456789"
+    max_code_retries: int = 25
+
+    # --- Cache settings -------------------------------------------------------
+
+    cache_stats_ttl: int = 30
+
+    # --- Upload settings ------------------------------------------------------
+
+    chunk_size: int = 64 * 1024
+    magic_bytes_len: int = 4096
+
+    # --- Admin settings -------------------------------------------------------
+
+    admin_session_ttl: int = 3600
+    max_admin_sessions: int = 100
+    admin_rate_limit: str = os.getenv("CLIP_ADMIN_RATE_LIMIT", "5/minute")
 
     # --- Database settings --------------------------------------------------
 

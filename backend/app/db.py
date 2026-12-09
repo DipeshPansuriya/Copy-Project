@@ -36,6 +36,15 @@ CREATE TABLE IF NOT EXISTS items (
 );
 CREATE INDEX IF NOT EXISTS idx_items_expires ON items (expires_at);
 CREATE INDEX IF NOT EXISTS idx_items_locked ON items (locked_until);
+CREATE TABLE IF NOT EXISTS audit_log (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    action     TEXT NOT NULL,      -- 'create', 'retrieve', 'delete', 'login'
+    code       TEXT,
+    ip_address TEXT,
+    timestamp  REAL NOT NULL,
+    user_agent TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_audit_log_timestamp ON audit_log(timestamp);
 """
 
 
@@ -219,6 +228,15 @@ class Database:
             return False
         await self.execute("DELETE FROM items WHERE code = ?", (code,))
         return True
+
+    async def audit_log(self, action: str, code: Optional[str] = None,
+                        ip: Optional[str] = None, user_agent: Optional[str] = None) -> None:
+        """Record an audit log entry."""
+        now = time.time()
+        await self.execute(
+            "INSERT INTO audit_log (action, code, ip_address, timestamp, user_agent) VALUES (?, ?, ?, ?, ?)",
+            (action, code, ip, now, user_agent),
+        )
 
     async def get_locked_items(self) -> list[dict[str, Any]]:
         """List all currently locked items."""

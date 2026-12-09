@@ -169,6 +169,12 @@ textarea:focus { outline: none; border-color: var(--accent); }
 .code-input:focus { outline: none; border-color: var(--accent); }
 .code-input::-webkit-outer-spin-button, .code-input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 .code-input { appearance: textfield; }
+/* no `display` here, so the `hidden` attribute keeps working */
+.password-input {
+  width: 100%; margin-top: 0.5rem; background: #0b1220; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px;
+  color: var(--text); padding: 0.7rem 1rem; font-size: 1rem;
+}
+.password-input:focus { outline: none; border-color: var(--accent); }
 
 .kind-badge {
   display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.75rem; font-weight: 700;
