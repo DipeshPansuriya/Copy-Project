@@ -238,6 +238,14 @@ class Database:
             (action, code, ip, now, user_agent),
         )
 
+    async def list_audit(self, limit: int = 100) -> list[dict[str, Any]]:
+        """Most recent audit entries, newest first."""
+        return await self.query(
+            "SELECT action, code, ip_address, timestamp, user_agent "
+            "FROM audit_log ORDER BY timestamp DESC, id DESC LIMIT ?",
+            (limit,),
+        )
+
     async def get_locked_items(self) -> list[dict[str, Any]]:
         """List all currently locked items."""
         now = time.time()

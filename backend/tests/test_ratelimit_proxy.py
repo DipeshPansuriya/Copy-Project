@@ -126,5 +126,5 @@ class TestRealAppRateLimit:
         monkeypatch.setattr(settings, "trusted_proxies", "127.0.0.1", raising=False)
         r = await client.post("/api/send", data={"kind": "text", "text": "ip"}, headers={"X-Forwarded-For": "198.51.100.7"})
         code = r.json()["code"]
-        rows = await deps.db.query("SELECT ip_address FROM audit_log WHERE code = ? AND action = 'create'", (code,))
+        rows = [r for r in await deps.db.list_audit(1000) if r["code"] == code and r["action"] == "create"]
         assert rows[0]["ip_address"] == "198.51.100.7"

@@ -218,10 +218,7 @@ async def admin_delete_entry(request: Request, code: str):
 async def admin_audit(request: Request, limit: int = 100):
     """View audit log entries (admin only)."""
     _require_admin(request)
-    rows = await deps.db.query(
-        "SELECT action, code, ip_address, timestamp, user_agent FROM audit_log ORDER BY timestamp DESC LIMIT ?",
-        (limit,),
-    )
+    rows = await deps.db.list_audit(max(1, min(limit, 1000)))
     return {"audit": rows, "count": len(rows)}
 
 

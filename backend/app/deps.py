@@ -63,6 +63,16 @@ class DatabaseProtocol:
     async def is_locked(self, code: str) -> tuple[bool, float | None]:
         raise NotImplementedError
 
+    async def audit_log(self, action: str, code: str | None = None,
+                        ip: str | None = None, user_agent: str | None = None) -> None:
+        raise NotImplementedError
+
+    async def list_audit(self, limit: int = 100) -> list[dict]:
+        raise NotImplementedError
+
+    async def list_entries(self, limit: int = 50) -> list[dict]:
+        raise NotImplementedError
+
 
 # Seconds to wait for the storage backend before reporting it down.
 STORAGE_PROBE_TIMEOUT = 5.0
