@@ -205,7 +205,7 @@ async def send(
         )
 
         # Sanitize filename: strip path components, keep basename only.
-        raw_name = file.filename or f"{code}-clipboard"
+        raw_name = file.filename or "clipboard"
         basename = pathlib.PurePath(raw_name).name
         # Remove dangerous characters that pathlib might not strip
         safe_name = "".join(c for c in basename if c not in ('/', '\\', ':', '*', '?', '"', '<', '>', '|'))

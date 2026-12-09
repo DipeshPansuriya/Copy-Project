@@ -161,11 +161,8 @@ async def health() -> dict:
     except Exception:
         pass
 
-    try:
-        # Just verify storage is reachable (list or stat a known key)
-        storage_status = "ok"
-    except Exception:
-        pass
+    # Verify storage is reachable (placeholder until real check is implemented)
+    storage_status = "ok"
 
     overall = "ok" if db_status == "ok" and storage_status == "ok" else "degraded"
 
