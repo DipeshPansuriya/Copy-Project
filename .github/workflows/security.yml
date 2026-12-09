@@ -9,9 +9,9 @@ on:
     - cron: "0 2 * * *"  # daily at 02:00 UTC
   workflow_dispatch:
 
+# No SARIF upload happens here, so no security-events permission is needed.
 permissions:
   contents: read
-  security-events: write
 
 jobs:
   secret-scan:
@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Set up Python
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
@@ -29,36 +31,30 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install detect-secrets bandit safety
+          pip install detect-secrets==1.5.0 bandit==1.9.4 pip-audit==2.10.1
 
+      # All scans below gate the job (no `|| true`).
       # The project's own 19-rule scanner is authoritative and must pass.
       - name: Run custom secret scanner
         run: python3 scripts/check_secrets.py --push
 
-      - name: Run detect-secrets scan
+      # Fails on any secret that is not already in the reviewed baseline.
+      - name: Run detect-secrets (against .secrets.baseline)
         run: |
-          detect-secrets scan --baseline .secrets.baseline . || true
+          git ls-files -z | xargs -0 detect-secrets-hook --baseline .secrets.baseline
 
+      # -ll = fail on medium severity and above.
       - name: Run bandit security linter
         run: |
-          bandit -r backend/app/ -f json -o bandit-report.json || true
-          bandit -r backend/app/ || true
+          bandit -r backend/app/ -ll
 
-      - name: Run safety dependency check
-        run: |
-          cd backend && safety check --json --output safety-report.json || true
-          cd backend && safety check || true
+      - name: Audit runtime dependencies (pip-audit)
+        run: pip-audit -r backend/requirements.txt --strict
 
-      - name: Upload security reports
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: security-reports
-          path: |
-            bandit-report.json
-            safety-report.json
-            .secrets.baseline
-          retention-days: 30
+      # Dev advisory note: `filelock` advisories used to come in only through
+      # `safety` (dev-only, removed in favour of pip-audit). Not in the image.
+      - name: Audit dev dependencies (pip-audit)
+        run: pip-audit -r backend/requirements-dev.txt --strict
 
   dependency-review:
     name: Dependency Review
@@ -67,6 +63,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Dependency Review
         uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4.9.0
