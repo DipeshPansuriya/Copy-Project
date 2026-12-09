@@ -137,7 +137,8 @@ async def admin_health(request: Request):
         logging.getLogger("openclip.admin").exception("health: database check failed")
 
     try:
-        # Verify storage is reachable
+        # Verify storage is reachable by listing or stat-ing a known key.
+        await deps.storage.stat("__health_probe__")
         storage_status = "ok"
     except Exception:
         storage_error = "internal error"
