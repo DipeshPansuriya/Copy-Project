@@ -41,7 +41,7 @@ async def lifespan(app: FastAPI):
         try:
             await deps.storage.ensure_bucket()
             log.info("minio bucket '%s' ready", settings.minio_bucket)
-        except Exception:  # noqa: E722 - bucket setup failure is logged and not fatal
+        except Exception:
             log.exception("could not ensure minio bucket — is MinIO running?")
 
     purge_task = asyncio.create_task(purge_loop(deps.db, deps.storage))
@@ -158,8 +158,8 @@ async def health() -> dict:
     try:
         stats = await deps.db.stats()
         db_status = "ok"
-    except Exception:  # noqa: E722 - health check must not fail even if DB is down
-        pass
+    except Exception:
+        log.warning("database health check failed")
 
     overall = "ok" if db_status == "ok" and storage_status == "ok" else "degraded"
 

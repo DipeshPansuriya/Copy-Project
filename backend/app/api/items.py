@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import base64
 import io
+import logging
 import pathlib
 import secrets
 import time
@@ -20,6 +21,7 @@ from ..filetype import detect_mime
 from ..schemas import ItemInfo, RetrieveResponse, SendResponse, StatsResponse, _iso, info_from_row
 
 router = APIRouter(prefix="/api")
+log = logging.getLogger("openclip.api")
 
 TEXT_KIND = "text"
 
@@ -255,8 +257,9 @@ async def send(
         ip = request.client.host if request.client else "unknown"
         user_agent = request.headers.get("user-agent", "")
         await db.audit_log(action="create", code=code, ip=ip, user_agent=user_agent)
-    except Exception:  # noqa: E722 - rollback blob and raise proper HTTP error
+    except Exception:
         # Roll back the blob if the metadata row could not be written.
+        log.exception("failed to create item metadata, rolling back blob")
         await storage.delete(object_key)
         raise HTTPException(status_code=500, detail="Failed to store content")
 
@@ -449,8 +452,8 @@ async def download_file(request: Request, code: str, password: str | None = None
                 try:
                     await storage.delete(row["object_key"])
                     await db.delete_item(code)
-                except Exception:  # noqa: E722 - best-effort cleanup, errors ignored
-                    pass
+                except Exception:
+                    log.exception("failed to delete one-shot item %s after download", code)
 
     disposition = "inline" if row["kind"] in ("text", "image") else "attachment"
     filename = row["filename"] or f"{code}-clipboard"
