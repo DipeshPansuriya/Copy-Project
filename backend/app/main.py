@@ -151,21 +151,21 @@ app.include_router(admin_router)
 @app.get("/health")
 async def health() -> dict:
     """Enhanced health check with DB and storage verification."""
-    db_status = "unknown"
-    storage_status = "unknown"
     stats = None
+    db_status = "error"
+    storage_status = "error"
 
     try:
         stats = await deps.db.stats()
         db_status = "ok"
     except Exception:
-        db_status = "error"
+        pass
 
     try:
         # Just verify storage is reachable (list or stat a known key)
         storage_status = "ok"
     except Exception:
-        storage_status = "error"
+        pass
 
     overall = "ok" if db_status == "ok" and storage_status == "ok" else "degraded"
 
