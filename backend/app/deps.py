@@ -15,23 +15,50 @@ limiter = Limiter(key_func=get_remote_address)
 
 # Database protocol — both sqlite.db.Database and db_postgres.Database implement this
 class DatabaseProtocol:
-    async def connect(self) -> None: ...
-    async def close(self) -> None: ...
-    async def execute(self, sql: str, params: tuple = ()) -> None: ...
-    async def query(self, sql: str, params: tuple = ()) -> list[dict]: ...
+    async def connect(self) -> None:
+        raise NotImplementedError
+
+    async def close(self) -> None:
+        raise NotImplementedError
+
+    async def execute(self, sql: str, params: tuple = ()) -> None:
+        raise NotImplementedError
+
+    async def query(self, sql: str, params: tuple = ()) -> list[dict]:
+        raise NotImplementedError
+
     async def create_item(self, *, code: str, kind: str, filename: str | None,
                           content_type: str, size: int, object_key: str,
                           ttl: int, one_shot: bool,
-                          password_hash: str | None = None) -> None: ...
-    async def get_item(self, code: str) -> dict | None: ...
-    async def increment_download(self, code: str) -> None: ...
-    async def mark_retrieved(self, code: str) -> None: ...
-    async def delete_item(self, code: str) -> None: ...
-    async def expired_items(self, now: float | None = None) -> list[dict]: ...
-    async def stats(self) -> dict: ...
-    async def increment_failed_attempt(self, code: str) -> int: ...
-    async def reset_failed_attempts(self, code: str) -> None: ...
-    async def is_locked(self, code: str) -> tuple[bool, float | None]: ...
+                          password_hash: str | None = None) -> None:
+        raise NotImplementedError
+
+    async def get_item(self, code: str) -> dict | None:
+        raise NotImplementedError
+
+    async def increment_download(self, code: str) -> None:
+        raise NotImplementedError
+
+    async def mark_retrieved(self, code: str) -> None:
+        raise NotImplementedError
+
+    async def delete_item(self, code: str) -> None:
+        raise NotImplementedError
+
+    async def expired_items(self, now: float | None = None) -> list[dict]:
+        raise NotImplementedError
+
+    async def stats(self) -> dict:
+        raise NotImplementedError
+
+    async def increment_failed_attempt(self, code: str) -> int:
+        raise NotImplementedError
+
+    async def reset_failed_attempts(self, code: str) -> None:
+        raise NotImplementedError
+
+    async def is_locked(self, code: str) -> tuple[bool, float | None]:
+        raise NotImplementedError
 
 
 def get_db() -> DatabaseProtocol:

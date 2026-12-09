@@ -22,14 +22,25 @@ from .config import settings
 class Storage:
     """Abstract base class for blob storage backends."""
 
-    async def put(self, key: str, data: bytes, content_type: str) -> None: ...  # pragma: no cover
+    async def put(self, key: str, data: bytes, content_type: str) -> None:
+        raise NotImplementedError
+
     async def put_stream(
         self, key: str, stream: AsyncIterator[bytes], content_type: str
-    ) -> int: ...  # pragma: no cover - returns total size
-    async def get(self, key: str) -> Optional[bytes]: ...  # pragma: no cover
-    async def stat(self, key: str) -> Optional[tuple[int, str]]: ...  # pragma: no cover - (size, content_type)
-    async def delete(self, key: str) -> None: ...  # pragma: no cover
-    async def stream(self, key: str) -> Optional[tuple[AsyncIterator[bytes], int, str]]: ...  # pragma: no cover
+    ) -> int:
+        raise NotImplementedError
+
+    async def get(self, key: str) -> Optional[bytes]:
+        raise NotImplementedError
+
+    async def stat(self, key: str) -> Optional[tuple[int, str]]:
+        raise NotImplementedError
+
+    async def delete(self, key: str) -> None:
+        raise NotImplementedError
+
+    async def stream(self, key: str) -> Optional[tuple[AsyncIterator[bytes], int, str]]:
+        raise NotImplementedError
 
 
 class LocalStorage(Storage):
