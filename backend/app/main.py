@@ -172,13 +172,18 @@ async def health() -> dict:
     """Enhanced health check with DB and storage verification."""
     stats = None
     db_status = "error"
-    storage_status = "ok"  # placeholder until real check is implemented
+    storage_status = "error"
 
     try:
         stats = await deps.db.stats()
         db_status = "ok"
     except Exception:
         log.warning("database health check failed")
+
+    if await deps.storage_ok():
+        storage_status = "ok"
+    else:
+        log.warning("storage health check failed")
 
     overall = "ok" if db_status == "ok" and storage_status == "ok" else "degraded"
 

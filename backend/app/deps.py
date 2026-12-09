@@ -1,6 +1,8 @@
 """Application singletons, wired together in main.py."""
 from __future__ import annotations
 
+import asyncio
+
 from slowapi import Limiter
 from .clientip import client_ip
 from .config import settings
@@ -60,6 +62,21 @@ class DatabaseProtocol:
 
     async def is_locked(self, code: str) -> tuple[bool, float | None]:
         raise NotImplementedError
+
+
+# Seconds to wait for the storage backend before reporting it down.
+STORAGE_PROBE_TIMEOUT = 5.0
+
+
+async def storage_ok() -> bool:
+    """Real storage probe: a stat of a missing key must succeed (None) on a healthy backend."""
+    if storage is None:
+        return False
+    try:
+        await asyncio.wait_for(storage.stat("__health_probe__"), timeout=STORAGE_PROBE_TIMEOUT)
+        return True
+    except Exception:
+        return False
 
 
 def get_db() -> DatabaseProtocol:
