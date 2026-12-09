@@ -11,6 +11,8 @@ Cached items:
 from __future__ import annotations
 
 import json
+import logging
+import os
 import time
 from typing import Any, Optional
 
@@ -22,8 +24,7 @@ except ImportError:  # pragma: no cover
     redis = None  # type: ignore
     _REDIS_AVAILABLE = False
 
-# settings imported but kept for potential future configuration
-from .config import settings  # noqa: F401
+log = logging.getLogger("openclip.cache")
 
 
 class Cache:
@@ -37,19 +38,20 @@ class Cache:
         """Connect to Redis if configured and available."""
         if not _REDIS_AVAILABLE:
             return
-        redis_url = os_getenv("REDIS_URL", "redis://localhost:6379/0")
+        redis_url = os.getenv("REDIS_URL", "redis://localhost:6379/0")
         try:
             self._redis = await redis.from_url(redis_url, encoding="utf-8", decode_responses=True)
             await self._redis.ping()
-        except Exception:  # noqa: E722 - connection failure is not fatal, fall back to in-memory
-            self._redis = None  # fall back to in-memory
+        except Exception:
+            log.warning("Redis connection failed, falling back to in-memory cache")
+            self._redis = None
 
     async def close(self) -> None:
         if self._redis is not None:
             try:
                 await self._redis.close()
-            except Exception:  # noqa: E722 - connection close is best-effort
-                pass
+            except Exception:
+                log.debug("Redis connection close failed (best-effort)")
             self._redis = None
 
     async def get(self, key: str) -> Optional[Any]:
@@ -60,8 +62,8 @@ class Cache:
                 raw = await self._redis.get(key)
                 if raw is not None:
                     return json.loads(raw)
-            except Exception:  # noqa: E722 - Redis errors fall back to in-memory cache
-                pass
+            except Exception:
+                log.debug("Redis get failed for key %s, using in-memory cache", key)
         # Fall back to in-memory
         entry = self._memory.get(key)
         if entry is None:
@@ -81,8 +83,8 @@ class Cache:
             try:
                 await self._redis.setex(key, ttl, payload)
                 return
-            except Exception:  # noqa: E722 - Redis errors fall back to in-memory cache
-                pass
+            except Exception:
+                log.debug("Redis set failed for key %s, using in-memory cache", key)
         self._memory[key] = (expiry, value)
 
     async def delete(self, key: str) -> None:
@@ -90,8 +92,8 @@ class Cache:
         if self._redis is not None:
             try:
                 await self._redis.delete(key)
-            except Exception:  # noqa: E722 - Redis errors ignored, in-memory still updated
-                pass
+            except Exception:
+                log.debug("Redis delete failed for key %s, updating in-memory cache", key)
         self._memory.pop(key, None)
 
     async def incr(self, key: str, ttl: int = 60) -> int:
@@ -102,8 +104,8 @@ class Cache:
                 if val == 1:
                     await self._redis.expire(key, ttl)
                 return int(val)
-            except Exception:  # noqa: E722 - Redis errors fall back to in-memory cache
-                pass
+            except Exception:
+                log.debug("Redis incr failed for key %s, using in-memory cache", key)
         # In-memory fallback
         entry = self._memory.get(key)
         now = time.time()
@@ -119,12 +121,6 @@ class Cache:
         expired = [k for k, (e, _) in self._memory.items() if now > e]
         for k in expired:
             del self._memory[k]
-
-
-def os_getenv(name: str, default: str = "") -> str:
-    import os
-
-    return os.getenv(name, default)
 
 
 cache = Cache()

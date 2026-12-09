@@ -92,8 +92,8 @@ class LocalStorage(Storage):
         def _unlink() -> None:
             try:
                 path.unlink()
-            except FileNotFoundError:  # noqa: E722 - file already deleted, not an error
-                pass
+            except FileNotFoundError:
+                pass  # file already deleted, not an error
 
         await to_thread.run_sync(_unlink)
 
@@ -222,8 +222,8 @@ class MinioStorage(Storage):
 
             try:
                 self._client.remove_object(self._bucket, key)
-            except S3Error:  # noqa: E722 - already gone, not an error
-                pass  # already gone
+            except S3Error:
+                pass  # object already deleted, not an error
 
         await to_thread.run_sync(_delete)
 
@@ -246,8 +246,8 @@ class MinioStorage(Storage):
                 await to_thread.run_sync(obj.close)
                 try:
                     await to_thread.run_sync(obj.release_conn)
-                except Exception:  # noqa: E722 - connection release is best-effort cleanup
-                    pass
+                except Exception:
+                    pass  # connection release is best-effort cleanup
 
         return _gen(), size, content_type
 
