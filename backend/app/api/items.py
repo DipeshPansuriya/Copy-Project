@@ -205,7 +205,8 @@ async def send(
         )
 
         # Sanitize filename: strip path components, keep basename only.
-        raw_name = file.filename or "clipboard"
+        # file.filename is guaranteed to be non-None by the check above.
+        raw_name = file.filename  # type: ignore - already checked for None above
         basename = pathlib.PurePath(raw_name).name
         # Remove dangerous characters that pathlib might not strip
         safe_name = "".join(c for c in basename if c not in ('/', '\\', ':', '*', '?', '"', '<', '>', '|'))
@@ -254,7 +255,7 @@ async def send(
         ip = request.client.host if request.client else "unknown"
         user_agent = request.headers.get("user-agent", "")
         await db.audit_log(action="create", code=code, ip=ip, user_agent=user_agent)
-    except Exception:
+    except Exception:  # noqa: E722 - rollback blob and raise proper HTTP error
         # Roll back the blob if the metadata row could not be written.
         await storage.delete(object_key)
         raise HTTPException(status_code=500, detail="Failed to store content")
@@ -448,7 +449,7 @@ async def download_file(request: Request, code: str, password: str | None = None
                 try:
                     await storage.delete(row["object_key"])
                     await db.delete_item(code)
-                except Exception:
+                except Exception:  # noqa: E722 - best-effort cleanup, errors ignored
                     pass
 
     disposition = "inline" if row["kind"] in ("text", "image") else "attachment"

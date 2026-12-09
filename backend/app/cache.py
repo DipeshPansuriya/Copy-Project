@@ -22,7 +22,8 @@ except ImportError:  # pragma: no cover
     redis = None  # type: ignore
     _REDIS_AVAILABLE = False
 
-from .config import settings
+# settings imported but kept for potential future configuration
+from .config import settings  # noqa: F401
 
 
 class Cache:
@@ -40,14 +41,14 @@ class Cache:
         try:
             self._redis = await redis.from_url(redis_url, encoding="utf-8", decode_responses=True)
             await self._redis.ping()
-        except Exception:
+        except Exception:  # noqa: E722 - connection failure is not fatal, fall back to in-memory
             self._redis = None  # fall back to in-memory
 
     async def close(self) -> None:
         if self._redis is not None:
             try:
                 await self._redis.close()
-            except Exception:
+            except Exception:  # noqa: E722 - connection close is best-effort
                 pass
             self._redis = None
 
@@ -59,7 +60,7 @@ class Cache:
                 raw = await self._redis.get(key)
                 if raw is not None:
                     return json.loads(raw)
-            except Exception:
+            except Exception:  # noqa: E722 - Redis errors fall back to in-memory cache
                 pass
         # Fall back to in-memory
         entry = self._memory.get(key)
@@ -80,7 +81,7 @@ class Cache:
             try:
                 await self._redis.setex(key, ttl, payload)
                 return
-            except Exception:
+            except Exception:  # noqa: E722 - Redis errors fall back to in-memory cache
                 pass
         self._memory[key] = (expiry, value)
 
@@ -89,7 +90,7 @@ class Cache:
         if self._redis is not None:
             try:
                 await self._redis.delete(key)
-            except Exception:
+            except Exception:  # noqa: E722 - Redis errors ignored, in-memory still updated
                 pass
         self._memory.pop(key, None)
 
@@ -101,7 +102,7 @@ class Cache:
                 if val == 1:
                     await self._redis.expire(key, ttl)
                 return int(val)
-            except Exception:
+            except Exception:  # noqa: E722 - Redis errors fall back to in-memory cache
                 pass
         # In-memory fallback
         entry = self._memory.get(key)

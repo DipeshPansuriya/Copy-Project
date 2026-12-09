@@ -20,14 +20,16 @@ from .config import settings
 
 
 class Storage:
-    async def put(self, key: str, data: bytes, content_type: str) -> None: ...
+    """Abstract base class for blob storage backends."""
+
+    async def put(self, key: str, data: bytes, content_type: str) -> None: ...  # pragma: no cover
     async def put_stream(
         self, key: str, stream: AsyncIterator[bytes], content_type: str
-    ) -> int: ...  # returns total size
-    async def get(self, key: str) -> Optional[bytes]: ...
-    async def stat(self, key: str) -> Optional[tuple[int, str]]: ...  # (size, content_type)
-    async def delete(self, key: str) -> None: ...
-    async def stream(self, key: str) -> Optional[tuple[AsyncIterator[bytes], int, str]]: ...
+    ) -> int: ...  # pragma: no cover - returns total size
+    async def get(self, key: str) -> Optional[bytes]: ...  # pragma: no cover
+    async def stat(self, key: str) -> Optional[tuple[int, str]]: ...  # pragma: no cover - (size, content_type)
+    async def delete(self, key: str) -> None: ...  # pragma: no cover
+    async def stream(self, key: str) -> Optional[tuple[AsyncIterator[bytes], int, str]]: ...  # pragma: no cover
 
 
 class LocalStorage(Storage):
@@ -90,7 +92,7 @@ class LocalStorage(Storage):
         def _unlink() -> None:
             try:
                 path.unlink()
-            except FileNotFoundError:
+            except FileNotFoundError:  # noqa: E722 - file already deleted, not an error
                 pass
 
         await to_thread.run_sync(_unlink)
@@ -220,7 +222,7 @@ class MinioStorage(Storage):
 
             try:
                 self._client.remove_object(self._bucket, key)
-            except S3Error:
+            except S3Error:  # noqa: E722 - already gone, not an error
                 pass  # already gone
 
         await to_thread.run_sync(_delete)
@@ -244,7 +246,7 @@ class MinioStorage(Storage):
                 await to_thread.run_sync(obj.close)
                 try:
                     await to_thread.run_sync(obj.release_conn)
-                except Exception:
+                except Exception:  # noqa: E722 - connection release is best-effort cleanup
                     pass
 
         return _gen(), size, content_type
