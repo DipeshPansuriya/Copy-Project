@@ -14,7 +14,7 @@ class _Clock:
 def _guard(clock, **kw):
     from app.lookup_guard import LookupGuard
 
-    params = dict(max_misses=3, window=300, base_block=60, max_block=3600, clock=clock)
+    params = {"max_misses": 3, "window": 300, "base_block": 60, "max_block": 3600, "clock": clock}
     params.update(kw)
     return LookupGuard(**params)
 

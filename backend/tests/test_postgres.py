@@ -12,7 +12,6 @@ pytestmark = pytest.mark.skipif(not PG_DSN, reason="CLIP_TEST_PG_DSN not set (no
 @pytest.fixture
 async def pg_db():
     import asyncpg
-
     from app.db_postgres import Database
 
     conn = await asyncpg.connect(PG_DSN)

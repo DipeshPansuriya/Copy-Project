@@ -85,7 +85,7 @@ async def storage_ok() -> bool:
     try:
         await asyncio.wait_for(storage.stat("__health_probe__"), timeout=STORAGE_PROBE_TIMEOUT)
         return True
-    except Exception:
+    except Exception:  # noqa: BLE001 - any failure or timeout means "down"
         return False
 
 

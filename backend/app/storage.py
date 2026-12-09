@@ -175,10 +175,13 @@ class MinioStorage(Storage):
         with tempfile.NamedTemporaryFile(delete=False) as tmp:
             tmp_path = tmp.name
         try:
-            with open(tmp_path, "wb") as out:
+            out = await to_thread.run_sync(open, tmp_path, "wb")
+            try:
                 async for chunk in stream:
                     total += len(chunk)
                     await to_thread.run_sync(out.write, chunk)
+            finally:
+                await to_thread.run_sync(out.close)
 
             def _put_from_file() -> None:
                 with open(tmp_path, "rb") as fh:

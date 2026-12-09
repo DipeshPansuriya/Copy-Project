@@ -50,7 +50,7 @@ def _row_to_dict(row: asyncpg.Record) -> dict[str, Any]:
 class Database:
     """PostgreSQL connection pool wrapper with the same interface as db.py."""
 
-    def __init__(self, dsn: Optional[str] = None) -> None:
+    def __init__(self, dsn: str | None = None) -> None:
         self._dsn = dsn
         self._pool: Optional[asyncpg.Pool] = None
 
@@ -214,8 +214,8 @@ class Database:
         await self.execute("DELETE FROM items WHERE code = $1", (code,))
         return True
 
-    async def audit_log(self, action: str, code: Optional[str] = None,
-                        ip: Optional[str] = None, user_agent: Optional[str] = None) -> None:
+    async def audit_log(self, action: str, code: str | None = None,
+                        ip: str | None = None, user_agent: str | None = None) -> None:
         """Record an audit log entry (same contract as the SQLite backend)."""
         await self.execute(
             "INSERT INTO audit_log (action, code, ip_address, timestamp, user_agent) "

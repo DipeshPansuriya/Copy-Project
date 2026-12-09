@@ -133,7 +133,7 @@ async def rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONRe
     """Over-limit requests get a clean 429 with Retry-After, never a 500."""
     try:
         retry_after = max(1, int(exc.limit.limit.get_expiry()))
-    except Exception:
+    except (AttributeError, TypeError, ValueError):
         retry_after = 60
     return JSONResponse(
         status_code=429,
