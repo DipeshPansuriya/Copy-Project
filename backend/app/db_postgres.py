@@ -5,7 +5,6 @@ backends via CLIP_DB_BACKEND=postgres without changing the API layer.
 """
 from __future__ import annotations
 
-import asyncio
 import time
 from typing import Any, Optional
 
@@ -94,16 +93,7 @@ class Database:
                  created_at, expires_at, one_shot, downloads, password_hash)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10)
             """,
-            code,
-            kind,
-            filename,
-            content_type,
-            size,
-            object_key,
-            now,
-            now + ttl,
-            one_shot,
-            password_hash,
+            (code, kind, filename, content_type, size, object_key, now, now + ttl, one_shot, password_hash),
         )
 
     async def get_item(self, code: str) -> Optional[dict[str, Any]]:
@@ -160,9 +150,7 @@ class Database:
                 END
             WHERE code = $3
             """,
-            settings.max_failed_attempts,
-            now + settings.lockout_seconds,
-            code,
+            (settings.max_failed_attempts, now + settings.lockout_seconds, code),
         )
         row = await self.get_item(code)
         return int(row["failed_attempts"]) + 1 if row else 0

@@ -186,6 +186,8 @@ async def send(
 
     filename: str | None = None
     content_type: str | None = None
+    size: int = 0
+    data: bytes = b""
 
     if kind == TEXT_KIND:
         if text is None or not text:

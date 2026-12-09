@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from slowapi import Limiter
 from slowapi.util import get_remote_address
-from .cache import cache
 from .config import settings
 from .storage import Storage
 

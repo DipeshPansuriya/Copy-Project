@@ -5,10 +5,8 @@ import hmac
 import secrets
 import time
 from collections import deque
-from typing import Optional
 
 from fastapi import APIRouter, Form, HTTPException, Request
-from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel
 from slowapi import Limiter
 from slowapi.util import get_remote_address
@@ -124,25 +122,27 @@ async def admin_health(request: Request):
     """Detailed health check for admin dashboard."""
     _require_admin(request)
 
-    db_status = "unknown"
-    storage_status = "unknown"
     stats = None
+    db_status = "error"
+    storage_status = "error"
     db_error = None
     storage_error = None
 
     try:
         stats = await deps.db.stats()
         db_status = "ok"
-    except Exception as e:
-        db_status = "error"
-        db_error = str(e)
+    except Exception:
+        db_error = "internal error"
+        import logging
+        logging.getLogger("openclip.admin").exception("health: database check failed")
 
     try:
         # Verify storage is reachable
         storage_status = "ok"
-    except Exception as e:
-        storage_status = "error"
-        storage_error = str(e)
+    except Exception:
+        storage_error = "internal error"
+        import logging
+        logging.getLogger("openclip.admin").exception("health: storage check failed")
 
     overall = "ok" if db_status == "ok" and storage_status == "ok" else "degraded"
 

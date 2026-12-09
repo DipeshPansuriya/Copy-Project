@@ -1,6 +1,4 @@
 """Tests for audit logging functionality."""
-import os
-
 import pytest
 
 from app.db import Database
