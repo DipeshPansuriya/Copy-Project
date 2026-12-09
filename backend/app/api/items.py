@@ -1,11 +1,15 @@
 """HTTP API: send / retrieve / download / delete / stats."""
 from __future__ import annotations
 
+import base64
+import io
+import pathlib
 import secrets
 import time
 import urllib.parse
 import uuid
 
+import qrcode
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 
@@ -17,10 +21,7 @@ from ..schemas import ItemInfo, RetrieveResponse, SendResponse, StatsResponse, _
 
 router = APIRouter(prefix="/api")
 
-CODE_LENGTH = 12
-CODE_CHARS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 TEXT_KIND = "text"
-MAX_CODE_RETRIES = 25
 
 # Lockout settings for brute-force protection (from config)
 MAX_FAILED_ATTEMPTS = settings.max_failed_attempts
@@ -42,25 +43,18 @@ EXECUTABLE_MAGIC = {
 # Text/script shebangs that indicate executable scripts
 SCRIPT_SHEBANGS = (b"#!",)
 
-# Chunk size for streaming uploads/downloads (64 KB)
-CHUNK_SIZE = 64 * 1024
-
-# Bytes needed for magic byte detection
-MAGIC_BYTES_LEN = 4096
-
 # Cache TTLs (seconds)
-CACHE_STATS_TTL = 30
-CACHE_ENTRY_TTL = 60
+CACHE_STATS_TTL = settings.cache_stats_ttl
 
 
 def _gen_code() -> str:
-    """Generate a secure random code: 12 chars, case-sensitive alphanumeric (62^12 ~ 3.2 sextillion)."""
-    return "".join(secrets.choice(CODE_CHARS) for _ in range(CODE_LENGTH))
+    """Generate a secure random code: 6 digits (10^6 = 1,000,000 combinations)."""
+    return "".join(secrets.choice(settings.code_chars) for _ in range(settings.code_length))
 
 
 def _valid_code(code: str) -> bool:
-    """Validate code format: 12 case-sensitive alphanumeric characters."""
-    return bool(code and len(code) == CODE_LENGTH and all(c in CODE_CHARS for c in code))
+    """Validate code format: 6 digits (0-9)."""
+    return bool(code and len(code) == settings.code_length and all(c in settings.code_chars for c in code))
 
 
 def _is_executable(data: bytes) -> bool:
@@ -109,7 +103,7 @@ async def _stream_upload_with_validation(
     chunks: list[bytes] = []
 
     while True:
-        chunk = await file.read(CHUNK_SIZE)
+        chunk = await file.read(settings.chunk_size)
         if not chunk:
             break
 
@@ -121,8 +115,8 @@ async def _stream_upload_with_validation(
             )
 
         # Capture magic bytes from the beginning
-        if len(magic_prefix) < MAGIC_BYTES_LEN:
-            needed = MAGIC_BYTES_LEN - len(magic_prefix)
+        if len(magic_prefix) < settings.magic_bytes_len:
+            needed = settings.magic_bytes_len - len(magic_prefix)
             magic_prefix.extend(chunk[:needed])
 
         chunks.append(chunk)
@@ -160,17 +154,13 @@ async def send(
     password: str | None = Form(None),
 ):
     """Create a clipboard entry.
-
     kind=text   → `text` form field
     kind=image  → `file` upload (image/*, verified by magic bytes)
     kind=file   → `file` upload (any type)
-
-    Returns a 12-character case-sensitive alphanumeric retrieval code.
+    Returns a 6-digit numeric retrieval code + QR code image.
     Content is hard-deleted after `ttl` seconds (or after first download when one_shot=1).
-
     Optional `password` field encrypts the content; the same password is
     required to retrieve it.
-
     Large files are streamed in chunks — not loaded fully into memory.
     """
     import bcrypt
@@ -214,8 +204,10 @@ async def send(
 
         # Sanitize filename: strip path components, keep basename only.
         raw_name = file.filename or f"{code}-clipboard"
-        basename = raw_name.split("\\")[-1].split("/")[-1]
-        filename = urllib.parse.quote(basename)
+        basename = pathlib.PurePath(raw_name).name
+        # Remove dangerous characters that pathlib might not strip
+        safe_name = "".join(c for c in basename if c not in ('/', '\\', ':', '*', '?', '"', '<', '>', '|'))
+        filename = urllib.parse.quote(safe_name)
 
     if size == 0:
         raise HTTPException(status_code=422, detail="Empty content")
@@ -225,9 +217,12 @@ async def send(
         object_key = f"{uuid.uuid4().hex}/{uuid.uuid4().hex}"
         await storage.put(object_key, data, content_type)
 
-    # Pick a free 12-character code.
+    # Pick a free 6-digit code.
+    #
+    # NOTE: In production databases, add a UNIQUE constraint on the `code` column
+    # so the conflict can be detected at the DB level, eliminating this retry loop.
     code: str | None = None
-    for _ in range(MAX_CODE_RETRIES):
+    for _ in range(settings.max_code_retries):
         candidate = _gen_code()
         existing = await db.get_item(candidate)
         if existing is None:
@@ -254,14 +249,22 @@ async def send(
             one_shot=bool(one_shot),
             password_hash=password_hash,
         )
+        ip = request.client.host if request.client else "unknown"
+        user_agent = request.headers.get("user-agent", "")
+        await db.audit_log(action="create", code=code, ip=ip, user_agent=user_agent)
     except Exception:
         # Roll back the blob if the metadata row could not be written.
         await storage.delete(object_key)
         raise HTTPException(status_code=500, detail="Failed to store content")
 
+    # Generate QR code image for this entry
+    qr_url = f"{settings.frontend_host}/?code={code}"
+    qr_image = qrcode.make(qr_url, box_size=10, border=4)
+    img_bytes = io.BytesIO()
+    qr_image.save(img_bytes, format="PNG")
+
     # Invalidate stats cache since new item was created
     await cache.delete("stats:snapshot")
-
     return SendResponse(
         code=code,
         kind=kind,
@@ -272,6 +275,7 @@ async def send(
         expires_at=_iso(now + ttl),
         one_shot=bool(one_shot),
         url="/",
+        qr_code=base64.b64encode(img_bytes.getvalue()).decode("ascii"),  # base64 PNG
     )
 
 
@@ -306,6 +310,49 @@ async def _live_item(code: str):
     return row
 
 
+def _password_matches(password: str, password_hash: str) -> bool:
+    import bcrypt
+
+    try:
+        return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
+    except ValueError:  # bcrypt rejects passwords longer than 72 bytes
+        return False
+
+
+async def _authorized_item(code: str, password: str | None):
+    """Return a live row the caller may access, or raise 401/404/410/423.
+
+    The single gate for every endpoint that reads or deletes a protected item,
+    so they all share one failed-attempt counter and lockout.
+    """
+    row = await _live_item(code)
+    if not row["password_hash"]:
+        return row
+
+    if password is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Password required for this item",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    db = deps.get_db()
+    if not _password_matches(password, row["password_hash"]):
+        # Wrong password — record failed attempt and lockout if threshold reached
+        await db.increment_failed_attempt(code)
+        attempts_row = await db.get_item(code)
+        if attempts_row and attempts_row["failed_attempts"] >= MAX_FAILED_ATTEMPTS:
+            raise HTTPException(
+                status_code=423,
+                detail=f"Too many failed attempts. Item locked for {LOCKOUT_SECONDS // 60} minutes.",
+                headers={"Retry-After": str(LOCKOUT_SECONDS)},
+            )
+        raise HTTPException(status_code=401, detail="Incorrect password")
+
+    # Correct password — reset failed attempts
+    await db.reset_failed_attempts(code)
+    return row
+
+
 @router.get("/retrieve/{code}", response_model=RetrieveResponse)
 @deps.limiter.limit(settings.rate_limit_retrieve)
 async def retrieve(
@@ -316,65 +363,24 @@ async def retrieve(
     """Look up a code. Returns metadata + a download URL.
 
     For text entries the text body is included inline for instant display.
-    If the item is password-protected, the `password` query parameter is required.
+    If the item is password-protected, the password is accepted via the
+    `X-Clip-Password` header (preferred) or the `password` query parameter
+    (for backwards compatibility).
     """
-    import bcrypt
-
     if not _valid_code(code):
         raise HTTPException(status_code=400, detail="Invalid code format")
+    # Prefer header; fall back to query param for backwards compat.
+    pw = getattr(request.state, "clip_password", None) or password
+    row = await _authorized_item(code, pw)
+
     db = deps.get_db()
-
-    # Check cache first for hot entry metadata
-    cache_key = f"entry:{code}"
-    cached = await cache.get(cache_key)
-    if cached:
-        row = cached
-    else:
-        row = await db.get_item(code)
-        if row is None:
-            raise HTTPException(status_code=404, detail="No such code (it may have expired)")
-        await cache.set(cache_key, row, ttl=CACHE_ENTRY_TTL)
-
-    # Check lockout status
-    is_locked, unlock_time = await db.is_locked(code)
-    if is_locked:
-        remaining = int(unlock_time - time.time()) if unlock_time else LOCKOUT_SECONDS
-        raise HTTPException(
-            status_code=423,
-            detail=f"Item temporarily locked due to failed attempts. Try again in {remaining} seconds.",
-            headers={"Retry-After": str(remaining)},
-        )
-
-    # Verify password if item is password-protected
-    if row["password_hash"]:
-        if password is None:
-            raise HTTPException(
-                status_code=401,
-                detail="Password required for this item",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        if not bcrypt.checkpw(password.encode("utf-8"), row["password_hash"].encode("utf-8")):
-            # Wrong password — record failed attempt and lockout if threshold reached
-            await db.increment_failed_attempt(code)
-            attempts_row = await db.get_item(code)
-            if attempts_row and attempts_row["failed_attempts"] >= MAX_FAILED_ATTEMPTS:
-                raise HTTPException(
-                    status_code=423,
-                    detail=f"Too many failed attempts. Item locked for {LOCKOUT_SECONDS // 60} minutes.",
-                    headers={"Retry-After": str(LOCKOUT_SECONDS)},
-                )
-            raise HTTPException(status_code=401, detail="Incorrect password")
-
-    # Successful retrieval — reset failed attempts
-    await db.reset_failed_attempts(code)
-
-    row = await _live_item(code)
-    if row is None:
-        raise HTTPException(status_code=410, detail="This code has expired and was deleted")
+    ip = request.client.host if request.client else "unknown"
+    user_agent = request.headers.get("user-agent", "")
+    await db.audit_log(action="retrieve", code=code, ip=ip, user_agent=user_agent)
 
     # Burn-after-read for text entries: retrieving the body consumes the item.
     if row["one_shot"] and row["kind"] == TEXT_KIND:
-        await db.mark_retrieved(code)
+        await deps.get_db().mark_retrieved(code)
 
     result = RetrieveResponse(
         item=info_from_row(row),
@@ -390,22 +396,34 @@ async def retrieve(
 
 @router.get("/item/{code}", response_model=ItemInfo)
 @deps.limiter.limit(settings.rate_limit_retrieve)
-async def item_info(request: Request, code: str):
-    """Lightweight status check (used for live countdowns)."""
+async def item_info(request: Request, code: str, password: str | None = None):
+    """Lightweight status check (used for live countdowns).
+
+    If the item is password-protected, the password is accepted via the
+    `X-Clip-Password` header (preferred) or the `password` query parameter
+    (for backwards compatibility).
+    """
     if not _valid_code(code):
         raise HTTPException(status_code=400, detail="Invalid code format")
-    row = await _live_item(code)
+    pw = getattr(request.state, "clip_password", None) or password
+    row = await _authorized_item(code, pw)
     return info_from_row(row)
 
 
 @router.get("/file/{code}")
 @deps.limiter.limit(settings.rate_limit_file)
-async def download_file(request: Request, code: str):
-    """Stream the blob. One-shot entries are deleted after the download."""
+async def download_file(request: Request, code: str, password: str | None = None):
+    """Stream the blob. One-shot entries are deleted after the download.
+
+    If the item is password-protected, the password is accepted via the
+    `X-Clip-Password` header (preferred) or the `password` query parameter
+    (for backwards compatibility).
+    """
     if not _valid_code(code):
         raise HTTPException(status_code=400, detail="Invalid code format")
+    pw = getattr(request.state, "clip_password", None) or password
     db = deps.get_db()
-    row = await _live_item(code)
+    row = await _authorized_item(code, pw)
     storage = deps.get_storage()
 
     stream = await storage.stream(row["object_key"])
@@ -450,17 +468,23 @@ async def download_file(request: Request, code: str):
 
 @router.delete("/item/{code}")
 @deps.limiter.limit(settings.rate_limit_delete)
-async def delete_item(request: Request, code: str):
-    """Delete a live entry immediately (the code is its capability)."""
+async def delete_item(request: Request, code: str, password: str | None = None):
+    """Delete a live entry immediately.
+
+    The code is its capability; a password-protected item also needs the
+    password via the `X-Clip-Password` header (preferred) or the
+    `password` query parameter (for backwards compatibility).
+    """
     if not _valid_code(code):
         raise HTTPException(status_code=400, detail="Invalid code format")
+    pw = getattr(request.state, "clip_password", None) or password
     db = deps.get_db()
-    row = await db.get_item(code)
-    if row is None:
-        raise HTTPException(status_code=404, detail="No such code")
+    row = await _authorized_item(code, pw)
     await deps.get_storage().delete(row["object_key"])
     await db.delete_item(code)
-    await cache.delete(f"entry:{code}")
+    ip = request.client.host if request.client else "unknown"
+    user_agent = request.headers.get("user-agent", "")
+    await db.audit_log(action="delete", code=code, ip=ip, user_agent=user_agent)
     await cache.delete("stats:snapshot")
     return Response(status_code=204)
 

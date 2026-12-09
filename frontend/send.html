@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Send Clipboard</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.container {
+  background: white;
+  border-radius: 16px;
+  padding: 32px;
+  max-width: 480px;
+  width: 100%;
+  box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+}
+h1 {
+  color: #333;
+  text-align: center;
+  margin-bottom: 24px;
+  font-size: 28px;
+}
+.form-group {
+  margin-bottom: 20px;
+}
+label {
+  display: block;
+  font-weight: 600;
+  color: #555;
+  margin-bottom: 8px;
+  font-size: 14px;
+}
+input[type="text"], input[type="number"], select,
+textarea {
+  width: 100%;
+  padding: 12px 16px;
+  border: 2px solid #e0e0e0;
+  border-radius: 8px;
+  font-size: 16px;
+  transition: border-color 0.2s;
+}
+input:focus, textarea:focus, select:focus {
+  outline: none;
+  border-color: #667eea;
+}
+button {
+  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  color: white;
+  border: none;
+  padding: 14px 24px;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+  width: 100%;
+  margin-top: 10px;
+  transition: transform 0.2s;
+}
+button:hover { transform: translateY(-2px); }
+button:active { transform: translateY(0); }
+.result-box {
+  background: #f8f9fa;
+  border-radius: 12px;
+  padding: 20px;
+  margin-top: 24px;
+  display: none;
+}
+.code-display {
+  background: #fff;
+  padding: 16px;
+  border-radius: 8px;
+  text-align: center;
+  font-size: 28px;
+  letter-spacing: 4px;
+  font-family: monospace;
+  margin-bottom: 16px;
+  word-break: break-all;
+}
+.qr-container {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+#qr-code img {
+  border: 4px solid white;
+  border-radius: 8px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+}
+.copy-btn {
+  background: #667eea;
+  color: white;
+  border: none;
+  padding: 8px 16px;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 14px;
+  margin-top: 8px;
+}
+.copy-btn:hover { background: #5a6fd6; }
+.ttl-select {
+  max-width: 150px;
+}
+</style>
+</head>
+<body>
+<div class="container">
+<h1>📋 OpenClipboard</h1>
+<form id="send-form" enctype="multipart/form-data">
+  <div class="form-group">
+    <label for="kind">Content Type</label>
+    <select id="kind" name="kind" required>
+      <option value="text">Text</option>
+      <option value="image">Image</option>
+      <option value="file">File</option>
+    </select>
+  </div>
+
+  <div class="form-group" id="text-group">
+    <label for="text-input">Paste or type your text</label>
+    <textarea id="text-input" name="text" rows="4" placeholder="Your content here..."></textarea>
+  </div>
+
+  <div class="form-group" id="file-group" style="display:none;">
+    <label for="file-upload">Choose a file (images only)</label>
+    <input type="file" id="file-upload" name="file" accept="image/*">
+  </div>
+
+  <div class="form-group" id="file-type-group" style="display:none;">
+    <label>Any file type</label>
+    <input type="checkbox" id="is-file-kind" onchange="toggleFileType()">
+  </div>
+
+  <div class="form-group">
+    <label for="ttl-select">Expiry Time</label>
+    <select id="ttl-select" name="ttl" class="ttl-select">
+      <option value="30">30 seconds</option>
+      <option value="60">1 minute</option>
+      <option value="120">2 minutes</option>
+      <option value="300">5 minutes</option>
+      <option value="900" selected>15 minutes</option>
+      <option value="1800">30 minutes</option>
+      <option value="3600">1 hour</option>
+      <option value="7200">2 hours</option>
+      <option value="14400">4 hours</option>
+      <option value="28800">6 hours</option>
+      <option value="43200">12 hours</option>
+      <option value="86400">24 hours</option>
+    </select>
+  </div>
+
+  <button type="submit">🚀 Send Clipboard</button>
+</form>
+
+<div id="result" class="result-box">
+  <h3 style="margin-bottom:12px;">✅ Content Sent!</h3>
+  
+  <p style="font-size:14px;color:#666;margin-bottom:8px;">Share this code with the receiver:</p>
+  <div class="code-display" id="clipboard-code"></div>
+  <button class="copy-btn" onclick="copyCode()">📋 Copy Code</button>
+  
+  <p style="font-size:14px;color:#666;margin-top:16px;margin-bottom:8px;">Or scan the QR code:</p>
+  <div class="qr-container">
+    <img id="qr-code" src="data:image/png;base64," alt="QR Code">
+  </div>
+  
+  <p style="font-size:12px;color:#999;margin-top:12px;text-align:center;">
+    ⏱️ Expires in <span id="countdown"></span> • 🔒 One-time use (if enabled)
+  </p>
+</div>
+
+<script>
+const form = document.getElementById('send-form');
+const textGroup = document.getElementById('text-group');
+const fileGroup = document.getElementById('file-group');
+const fileTypeGroup = document.getElementById('file-type-group');
+const kindSelect = document.getElementById('kind');
+const ttlSelect = document.getElementById('ttl-select');
+let countdownInterval;
+
+function updateKindFields() {
+  const kind = kindSelect.value;
+  textGroup.style.display = kind === 'text' ? 'block' : 'none';
+  fileGroup.style.display = kind === 'text' ? 'none' : 'block';
+  document.getElementById('file-upload').accept = kind === 'image' ? 'image/*' : '';
+  fileGroup.querySelector('label').textContent = kind === 'image' ? 'Choose an image' : 'Choose a file';
+}
+kindSelect.addEventListener('change', updateKindFields);
+updateKindFields();
+
+function toggleFileType() {
+  const isFile = document.getElementById('is-file-kind').checked;
+  if (isFile) {
+    fileTypeGroup.style.display = 'block';
+  } else {
+    fileTypeGroup.style.display = 'none';
+  }
+}
+
+form.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const formData = new FormData(form);
+  const kind = formData.get('kind');
+  const ttl = parseInt(formData.get('ttl')) || 900;
+  
+  // Show loading state
+  const submitBtn = form.querySelector('button[type="submit"]');
+  submitBtn.disabled = true;
+  submitBtn.textContent = '⏳ Sending...';
+  
+  try {
+    const data = new FormData();
+    data.append('kind', kind);
+    data.append('ttl', ttl.toString());
+    if (kind === 'text') {
+      data.append('text', formData.get('text'));
+    } else {
+      const fileInput = document.getElementById('file-upload');
+      
+      if (!fileInput.files[0]) {
+        alert('Please select a file');
+        return;
+      }
+      
+      data.append('file', fileInput.files[0]);
+    }
+    
+    const response = await fetch('/api/send', {
+      method: 'POST',
+      body: data,
+    });
+    
+    const result = await response.json();
+    
+    if (!response.ok) {
+      throw new Error(result.detail || 'Failed to send clipboard');
+    }
+    
+    // Display results
+    document.getElementById('clipboard-code').textContent = result.code;
+    document.getElementById('qr-code').src = `data:image/png;base64,${result.qr_code}`;
+    document.getElementById('result').style.display = 'block';
+    
+    // Start countdown
+    let remaining = ttl;
+    const countdownEl = document.getElementById('countdown');
+    clearInterval(countdownInterval);
+    countdownEl.textContent = formatTime(remaining);
+    countdownInterval = setInterval(() => {
+      remaining--;
+      countdownEl.textContent = formatTime(remaining);
+      if (remaining <= 0) clearInterval(countdownInterval);
+    }, 1000);
+    
+  } catch (error) {
+    alert('Error: ' + error.message);
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = '🚀 Send Clipboard';
+  }
+});
+
+function copyCode() {
+  const code = document.getElementById('clipboard-code').textContent;
+  navigator.clipboard.writeText(code).then(() => {
+    alert('Code copied! Share it with the receiver.');
+  });
+}
+
+function formatTime(seconds) {
+  const mins = Math.floor(seconds / 60);
+  const secs = seconds % 60;
+  return `${mins}m ${secs}s`;
+}
+</script>
+</div>
+</body>
+</html>

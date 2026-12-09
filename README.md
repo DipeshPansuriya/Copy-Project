@@ -161,6 +161,28 @@ docker-compose.prod.yml # production compose
 .env.example
 ```
 
+## Admin Dashboard
+
+A lightweight admin dashboard is available at `http://localhost:8000/admin.html` for monitoring and managing clipboard entries.
+
+**Features:**
+- **Overview**: system health, active items, total bytes, storage/database backends, uptime, rate limits
+- **Entries**: view all clipboard entries (code, kind, filename, size, timestamps, one-shot status, downloads, lock status) with admin delete
+- **Audit log**: view all clipboard actions (create, retrieve, delete) with IP address and user agent
+
+**Access:**
+The dashboard requires admin credentials. Set these in your `.env`:
+
+```bash
+CLIP_ADMIN_ENABLED=true
+CLIP_ADMIN_USERNAME=admin
+CLIP_ADMIN_PASSWORD=your-secure-password
+```
+
+Then navigate to `http://localhost:8000/admin.html` and log in with those credentials.
+
+Tokens are stored in `sessionStorage` (cleared on browser close) for security.
+
 ## Testing
 
 The project ships an automated `pytest` suite covering the API, security
