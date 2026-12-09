@@ -19,6 +19,7 @@ from ..cache import cache
 from ..clientip import client_ip
 from ..config import settings
 from ..filetype import detect_mime
+from ..lookup_guard import guard as lookup_guard
 from ..schemas import ItemInfo, RetrieveResponse, SendResponse, StatsResponse, _iso, info_from_row
 
 router = APIRouter(prefix="/api")
@@ -326,7 +327,20 @@ async def send(
     )
 
 
-async def _live_item(code: str):
+def _enforce_lookup_guard(request: Request) -> str:
+    """429 if this client keeps guessing unknown codes. Returns the client IP."""
+    ip = client_ip(request)
+    wait = lookup_guard.check(ip)
+    if wait:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed lookups. Try again later.",
+            headers={"Retry-After": str(wait)},
+        )
+    return ip
+
+
+async def _live_item(code: str, ip: str):
     """Return a live item row, or raise 404/410/423.
 
     Lazy purge: expired or already-retrieved one-shot items are deleted here
@@ -336,6 +350,7 @@ async def _live_item(code: str):
     db = deps.get_db()
     row = await db.get_item(code)
     if row is None:
+        lookup_guard.record_miss(ip)
         raise HTTPException(status_code=404, detail="No such code (it may have expired)")
 
     # Check lockout status
@@ -366,13 +381,13 @@ def _password_matches(password: str, password_hash: str) -> bool:
         return False
 
 
-async def _authorized_item(code: str, password: str | None):
+async def _authorized_item(code: str, password: str | None, ip: str):
     """Return a live row the caller may access, or raise 401/404/410/423.
 
     The single gate for every endpoint that reads or deletes a protected item,
     so they all share one failed-attempt counter and lockout.
     """
-    row = await _live_item(code)
+    row = await _live_item(code, ip)
     if not row["password_hash"]:
         return row
 
@@ -414,14 +429,14 @@ async def retrieve(
     `X-Clip-Password` header (preferred) or the `password` query parameter
     (for backwards compatibility).
     """
+    ip = _enforce_lookup_guard(request)
     if not _valid_code(code):
         raise HTTPException(status_code=400, detail="Invalid code format")
     # Prefer header; fall back to query param for backwards compat.
     pw = getattr(request.state, "clip_password", None) or password
-    row = await _authorized_item(code, pw)
+    row = await _authorized_item(code, pw, ip)
 
     db = deps.get_db()
-    ip = client_ip(request)
     user_agent = request.headers.get("user-agent", "")
     await db.audit_log(action="retrieve", code=code, ip=ip, user_agent=user_agent)
 
@@ -450,10 +465,11 @@ async def item_info(request: Request, code: str, password: str | None = None):
     `X-Clip-Password` header (preferred) or the `password` query parameter
     (for backwards compatibility).
     """
+    ip = _enforce_lookup_guard(request)
     if not _valid_code(code):
         raise HTTPException(status_code=400, detail="Invalid code format")
     pw = getattr(request.state, "clip_password", None) or password
-    row = await _authorized_item(code, pw)
+    row = await _authorized_item(code, pw, ip)
     return info_from_row(row)
 
 
@@ -466,11 +482,12 @@ async def download_file(request: Request, code: str, password: str | None = None
     `X-Clip-Password` header (preferred) or the `password` query parameter
     (for backwards compatibility).
     """
+    ip = _enforce_lookup_guard(request)
     if not _valid_code(code):
         raise HTTPException(status_code=400, detail="Invalid code format")
     pw = getattr(request.state, "clip_password", None) or password
     db = deps.get_db()
-    row = await _authorized_item(code, pw)
+    row = await _authorized_item(code, pw, ip)
     storage = deps.get_storage()
 
     stream = await storage.stream(row["object_key"])
@@ -522,14 +539,14 @@ async def delete_item(request: Request, code: str, password: str | None = None):
     password via the `X-Clip-Password` header (preferred) or the
     `password` query parameter (for backwards compatibility).
     """
+    ip = _enforce_lookup_guard(request)
     if not _valid_code(code):
         raise HTTPException(status_code=400, detail="Invalid code format")
     pw = getattr(request.state, "clip_password", None) or password
     db = deps.get_db()
-    row = await _authorized_item(code, pw)
+    row = await _authorized_item(code, pw, ip)
     await deps.get_storage().delete(row["object_key"])
     await db.delete_item(code)
-    ip = client_ip(request)
     user_agent = request.headers.get("user-agent", "")
     await db.audit_log(action="delete", code=code, ip=ip, user_agent=user_agent)
     await cache.delete("stats:snapshot")

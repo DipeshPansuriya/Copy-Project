@@ -114,6 +114,14 @@ class Settings:
     max_failed_attempts: int = int(os.getenv("CLIP_MAX_FAILED_ATTEMPTS", "5"))
     lockout_seconds: int = int(os.getenv("CLIP_LOCKOUT_SECONDS", "300"))  # 5 minutes
 
+    # Failed-lookup backoff (guessing the 6-digit code), per client IP. After
+    # `max_misses` unknown codes in `window` seconds the client is blocked for
+    # `block` seconds, doubling per strike up to `max_block`. See lookup_guard.py.
+    lookup_max_misses: int = int(os.getenv("CLIP_LOOKUP_MAX_MISSES", "10"))
+    lookup_window_seconds: int = int(os.getenv("CLIP_LOOKUP_WINDOW", "300"))
+    lookup_block_seconds: int = int(os.getenv("CLIP_LOOKUP_BLOCK_SECONDS", "60"))
+    lookup_max_block_seconds: int = int(os.getenv("CLIP_LOOKUP_MAX_BLOCK_SECONDS", "3600"))
+
     # Password protection
     password_protection_enabled: bool = _env_bool("CLIP_PASSWORD_PROTECTION", True)
 
