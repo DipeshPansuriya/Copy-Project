@@ -86,6 +86,18 @@ def _verify_image_mime(data: bytes) -> str:
     return mime
 
 
+# Bytes of uploads currently being written by this process. Added to the stored
+# total so parallel uploads cannot jointly overshoot the quota.
+_inflight_bytes = 0
+
+
+def _quota_error(limit: int) -> HTTPException:
+    return HTTPException(
+        status_code=507,
+        detail=f"Server storage is full ({limit // (1024 * 1024)} MB limit). Try again later.",
+    )
+
+
 async def _stream_upload_with_validation(
     storage,
     file: UploadFile,
@@ -93,56 +105,75 @@ async def _stream_upload_with_validation(
     max_bytes: int,
     kind: str,
 ):
-    """Stream an uploaded file directly to storage without loading into memory.
+    """Stream an uploaded file to storage chunk by chunk, never buffering it.
 
-    Reads the file in chunks, enforces size limits per-chunk, captures magic
-    bytes from the first chunks for type verification, and streams everything
-    to storage via put_stream().
+    Only the first chunk is held back to verify the real file type by magic
+    bytes; everything after is written as it is read. Enforces the per-file
+    cap (413) and the total storage quota (507) while reading, and removes the
+    partial blob on any failure.
 
     Returns (size, content_type).
     """
-    size = 0
-    magic_prefix = bytearray()
-    chunks: list[bytes] = []
+    global _inflight_bytes
 
-    while True:
+    quota = settings.max_total_bytes
+    used = (await deps.get_db().stats())["bytes"] if quota else 0
+    size = 0
+    counted = 0
+    magic_prefix = bytearray()
+    head: list[bytes] = []
+
+    async def _read() -> bytes:
+        nonlocal size, counted
+        global _inflight_bytes
         chunk = await file.read(settings.chunk_size)
         if not chunk:
-            break
-
+            return b""
         size += len(chunk)
         if size > max_bytes:
             raise HTTPException(
                 status_code=413,
                 detail=f"File exceeds the {max_bytes // (1024 * 1024)} MB limit",
             )
+        _inflight_bytes += len(chunk)
+        counted += len(chunk)
+        if quota and used + _inflight_bytes > quota:
+            raise _quota_error(quota)
+        return chunk
 
-        # Capture magic bytes from the beginning
-        if len(magic_prefix) < settings.magic_bytes_len:
-            needed = settings.magic_bytes_len - len(magic_prefix)
-            magic_prefix.extend(chunk[:needed])
+    try:
+        # Read just enough to sniff the type, then validate before storing anything.
+        while len(magic_prefix) < settings.magic_bytes_len:
+            chunk = await _read()
+            if not chunk:
+                break
+            head.append(chunk)
+            magic_prefix.extend(chunk[: settings.magic_bytes_len - len(magic_prefix)])
 
-        chunks.append(chunk)
+        if size == 0:
+            raise HTTPException(status_code=422, detail="Empty content")
 
-    if size == 0:
-        raise HTTPException(status_code=422, detail="Empty content")
+        magic_bytes = bytes(magic_prefix)
+        if kind == "image":
+            content_type = _verify_image_mime(magic_bytes)
+        else:
+            if _is_executable(magic_bytes):
+                raise HTTPException(status_code=422, detail="Executable file types are not allowed")
+            content_type = detect_mime(magic_bytes)
 
-    # Determine content type from magic bytes
-    magic_bytes = bytes(magic_prefix)
-    if kind == "image":
-        content_type = _verify_image_mime(magic_bytes)
-    else:
-        if _is_executable(magic_bytes):
-            raise HTTPException(status_code=422, detail="Executable file types are not allowed")
-        content_type = detect_mime(magic_bytes)
+        async def _body():
+            for chunk in head:
+                yield chunk
+            while chunk := await _read():
+                yield chunk
 
-    # Stream all chunks to storage
-    async def _full_stream():
-        for chunk in chunks:
-            yield chunk
-
-    await storage.put_stream(object_key, _full_stream(), content_type)
-    return size, content_type
+        await storage.put_stream(object_key, _body(), content_type)
+        return size, content_type
+    except BaseException:
+        await storage.delete(object_key)  # drop any partial blob
+        raise
+    finally:
+        _inflight_bytes -= counted
 
 
 @router.post("/send", response_model=SendResponse)
@@ -198,6 +229,14 @@ async def send(
         data = text.encode("utf-8")
         content_type = "text/plain; charset=utf-8"
         size = len(data)
+        if size > settings.max_upload_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Text exceeds the {settings.max_upload_bytes // (1024 * 1024)} MB limit",
+            )
+        quota = settings.max_total_bytes
+        if quota and (await db.stats())["bytes"] + _inflight_bytes + size > quota:
+            raise _quota_error(quota)
     else:
         if file is None or file.filename is None:
             raise HTTPException(status_code=422, detail="No file uploaded")
@@ -241,6 +280,7 @@ async def send(
             code = candidate
             break
     if code is None:
+        await storage.delete(object_key)  # do not orphan the blob
         raise HTTPException(status_code=503, detail="Could not allocate a code, retry soon")
 
     try:

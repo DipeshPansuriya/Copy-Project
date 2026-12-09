@@ -173,6 +173,7 @@ Internet
 | `CLIP_RATE_LIMIT_FILE` | `30/minute` | File download rate limit |
 | `CLIP_RATE_LIMIT_DELETE` | `10/minute` | Delete endpoint rate limit |
 | `CLIP_MAX_UPLOAD_MB` | `50` | Max upload size in MB |
+| `CLIP_MAX_TOTAL_STORAGE_MB` | `2048` | Total storage quota across live items; uploads past it get 507 (`0` = unlimited) |
 | `CLIP_MAX_TTL` | `86400` | Max TTL in seconds (24h) |
 | `CLIP_MAX_FAILED_ATTEMPTS` | `5` | Max failed attempts before lockout |
 | `CLIP_LOCKOUT_SECONDS` | `300` | Lockout duration in seconds |

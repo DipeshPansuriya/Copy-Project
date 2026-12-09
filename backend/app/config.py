@@ -75,6 +75,10 @@ class Settings:
     # Upload limits.
     max_upload_bytes: int = int(os.getenv("CLIP_MAX_UPLOAD_MB", "50")) * 1024 * 1024
 
+    # Total storage quota across all live items (MB). New uploads past it get 507.
+    # 0 = unlimited (not recommended on a small VPS disk).
+    max_total_bytes: int = int(os.getenv("CLIP_MAX_TOTAL_STORAGE_MB", "2048")) * 1024 * 1024
+
     # Retention: content is hard-deleted after the chosen TTL.
     min_ttl: int = int(os.getenv("CLIP_MIN_TTL", "30"))
     default_ttl: int = int(os.getenv("CLIP_DEFAULT_TTL", "900"))
