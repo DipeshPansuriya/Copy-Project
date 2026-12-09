@@ -1,0 +1,18 @@
+# Build context is ./backend (see backend/Dockerfile). The image only needs
+# requirements.txt, app/ and static/; keep everything else out of the context.
+**/__pycache__/
+**/*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.venv/
+venv/
+.env
+.env.*
+data/
+*.db
+*.sqlite3
+tests/
+pytest.ini
+requirements-dev.txt
+Dockerfile
+.dockerignore
