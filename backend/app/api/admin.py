@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hmac
+import logging
 import secrets
 import time
 from collections import deque
@@ -133,7 +134,6 @@ async def admin_health(request: Request):
         db_status = "ok"
     except Exception:
         db_error = "internal error"
-        import logging
         logging.getLogger("openclip.admin").exception("health: database check failed")
 
     try:
@@ -142,7 +142,6 @@ async def admin_health(request: Request):
         storage_status = "ok"
     except Exception:
         storage_error = "internal error"
-        import logging
         logging.getLogger("openclip.admin").exception("health: storage check failed")
 
     overall = "ok" if db_status == "ok" and storage_status == "ok" else "degraded"
