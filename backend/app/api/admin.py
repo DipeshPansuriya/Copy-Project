@@ -9,15 +9,13 @@ from collections import deque
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from pydantic import BaseModel
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 
 from .. import deps
 from ..config import settings
 
 router = APIRouter(prefix="/admin")
 
-limiter = Limiter(key_func=get_remote_address)
+limiter = deps.limiter  # shared limiter: same client-IP key and 429 handler
 
 # In-memory admin session store (simple token-based, for v1)
 # In production, use Redis + proper session management
@@ -87,7 +85,7 @@ def _require_admin(request: Request) -> None:
 
 
 @router.post("/login", response_model=AdminToken)
-@limiter.limit(settings.admin_rate_limit)
+@limiter.limit(lambda: settings.admin_rate_limit)
 async def admin_login(request: Request, username: str = Form(...), password: str = Form(...)):
     """Authenticate and return an admin session token."""
     if not settings.admin_enabled:

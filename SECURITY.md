@@ -167,6 +167,7 @@ Internet
 |----------|---------|-------------|
 | `CLIP_ALLOWED_HOSTS` | `localhost,127.0.0.1,0.0.0.0` | TrustedHostMiddleware allowlist |
 | `CLIP_CORS_ORIGINS` | `*` | CORS allowed origins (restrict in prod) |
+| `CLIP_TRUSTED_PROXIES` | (empty) | IPs/CIDRs of the reverse proxy whose `X-Forwarded-For` is trusted for rate limits and the audit log. Empty = never trusted. `*` and `/0` are refused at start-up |
 | `CLIP_RATE_LIMIT_SEND` | `20/minute` | Send endpoint rate limit |
 | `CLIP_RATE_LIMIT_RETRIEVE` | `30/minute` | Retrieve endpoint rate limit |
 | `CLIP_RATE_LIMIT_FILE` | `30/minute` | File download rate limit |

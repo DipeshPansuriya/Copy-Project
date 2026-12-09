@@ -97,6 +97,10 @@ CLIP_MAX_FAILED_ATTEMPTS=5
 CLIP_LOCKOUT_SECONDS=300
 CLIP_PASSWORD_PROTECTION=true
 
+# Nginx runs on the host and reaches the container through the Docker bridge, so trust
+# the bridge range for X-Forwarded-For (per-user rate limits and a real client IP in the audit log)
+CLIP_TRUSTED_PROXIES=172.16.0.0/12
+
 # Admin API is OFF by default. To enable it, set CLIP_ADMIN_ENABLED=true and a
 # strong CLIP_ADMIN_PASSWORD (12+ chars). The app will not start with a weak or
 # placeholder password.

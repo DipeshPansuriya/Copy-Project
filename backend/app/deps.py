@@ -2,15 +2,16 @@
 from __future__ import annotations
 
 from slowapi import Limiter
-from slowapi.util import get_remote_address
+from .clientip import client_ip
 from .config import settings
 from .storage import Storage
 
 db: "DatabaseProtocol" | None = None
 storage: Storage | None = None
 
-# Rate limiter keyed by client IP. Limits applied per-route in api/items.py.
-limiter = Limiter(key_func=get_remote_address)
+# Rate limiter keyed by the real client IP (X-Forwarded-For only from trusted
+# proxies, see clientip.py). Limits applied per-route in api/items.py.
+limiter = Limiter(key_func=client_ip)
 
 
 # Database protocol — both sqlite.db.Database and db_postgres.Database implement this

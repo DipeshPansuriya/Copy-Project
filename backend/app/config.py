@@ -95,6 +95,11 @@ class Settings:
     # Public base URL encoded in the QR code; set your domain in production.
     frontend_host: str = os.getenv("CLIP_FRONTEND_HOST", "http://localhost:8000").rstrip("/")
 
+    # Reverse proxies whose X-Forwarded-For is trusted (comma-separated IPs/CIDRs,
+    # e.g. the nginx host or Docker bridge gateway). Empty = never trust it.
+    # Wildcards ("*", /0) are rejected at start-up. See app/clientip.py.
+    trusted_proxies: str = os.getenv("CLIP_TRUSTED_PROXIES", "")
+
     # Rate limits (slowapi format, e.g. "10/minute").
     rate_limit_send: str = os.getenv("CLIP_RATE_LIMIT_SEND", "20/minute")
     rate_limit_retrieve: str = os.getenv("CLIP_RATE_LIMIT_RETRIEVE", "30/minute")

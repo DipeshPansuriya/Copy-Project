@@ -16,6 +16,7 @@ from fastapi.responses import Response, StreamingResponse
 
 from .. import deps
 from ..cache import cache
+from ..clientip import client_ip
 from ..config import settings
 from ..filetype import detect_mime
 from ..schemas import ItemInfo, RetrieveResponse, SendResponse, StatsResponse, _iso, info_from_row
@@ -145,7 +146,7 @@ async def _stream_upload_with_validation(
 
 
 @router.post("/send", response_model=SendResponse)
-@deps.limiter.limit(settings.rate_limit_send)
+@deps.limiter.limit(lambda: settings.rate_limit_send)
 async def send(
     request: Request,
     kind: str = Form("text"),
@@ -254,7 +255,7 @@ async def send(
             one_shot=bool(one_shot),
             password_hash=password_hash,
         )
-        ip = request.client.host if request.client else "unknown"
+        ip = client_ip(request)
         user_agent = request.headers.get("user-agent", "")
         await db.audit_log(action="create", code=code, ip=ip, user_agent=user_agent)
     except Exception:
@@ -360,7 +361,7 @@ async def _authorized_item(code: str, password: str | None):
 
 
 @router.get("/retrieve/{code}", response_model=RetrieveResponse)
-@deps.limiter.limit(settings.rate_limit_retrieve)
+@deps.limiter.limit(lambda: settings.rate_limit_retrieve)
 async def retrieve(
     request: Request,
     code: str,
@@ -380,7 +381,7 @@ async def retrieve(
     row = await _authorized_item(code, pw)
 
     db = deps.get_db()
-    ip = request.client.host if request.client else "unknown"
+    ip = client_ip(request)
     user_agent = request.headers.get("user-agent", "")
     await db.audit_log(action="retrieve", code=code, ip=ip, user_agent=user_agent)
 
@@ -401,7 +402,7 @@ async def retrieve(
 
 
 @router.get("/item/{code}", response_model=ItemInfo)
-@deps.limiter.limit(settings.rate_limit_retrieve)
+@deps.limiter.limit(lambda: settings.rate_limit_retrieve)
 async def item_info(request: Request, code: str, password: str | None = None):
     """Lightweight status check (used for live countdowns).
 
@@ -417,7 +418,7 @@ async def item_info(request: Request, code: str, password: str | None = None):
 
 
 @router.get("/file/{code}")
-@deps.limiter.limit(settings.rate_limit_file)
+@deps.limiter.limit(lambda: settings.rate_limit_file)
 async def download_file(request: Request, code: str, password: str | None = None):
     """Stream the blob. One-shot entries are deleted after the download.
 
@@ -473,7 +474,7 @@ async def download_file(request: Request, code: str, password: str | None = None
 
 
 @router.delete("/item/{code}")
-@deps.limiter.limit(settings.rate_limit_delete)
+@deps.limiter.limit(lambda: settings.rate_limit_delete)
 async def delete_item(request: Request, code: str, password: str | None = None):
     """Delete a live entry immediately.
 
@@ -488,7 +489,7 @@ async def delete_item(request: Request, code: str, password: str | None = None):
     row = await _authorized_item(code, pw)
     await deps.get_storage().delete(row["object_key"])
     await db.delete_item(code)
-    ip = request.client.host if request.client else "unknown"
+    ip = client_ip(request)
     user_agent = request.headers.get("user-agent", "")
     await db.audit_log(action="delete", code=code, ip=ip, user_agent=user_agent)
     await cache.delete("stats:snapshot")
@@ -496,7 +497,7 @@ async def delete_item(request: Request, code: str, password: str | None = None):
 
 
 @router.get("/stats", response_model=StatsResponse)
-@deps.limiter.limit(settings.rate_limit_retrieve)
+@deps.limiter.limit(lambda: settings.rate_limit_retrieve)
 async def stats(request: Request):
     """Return active item count and total bytes (cached for 30 seconds)."""
     cached = await cache.get("stats:snapshot")
