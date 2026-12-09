@@ -79,13 +79,9 @@ def _verify_admin_token(token: str | None) -> bool:
 
 def _require_admin(request: Request) -> None:
     """Dependency-style check: returns None if authorized, raises 401 if not."""
-    # Check Authorization header: Bearer <token>
+    # Header only: a token in the URL would leak into access logs and history.
     auth = request.headers.get("authorization", "")
-    if auth.startswith("Bearer "):
-        token = auth[7:]
-    else:
-        # Also check query param for simplicity in UI
-        token = request.query_params.get("token")
+    token = auth[7:] if auth.startswith("Bearer ") else None
     if not _verify_admin_token(token):
         raise HTTPException(status_code=401, detail="Admin authentication required")
 
@@ -110,10 +106,6 @@ async def admin_logout(request: Request):
     auth = request.headers.get("authorization", "")
     if auth.startswith("Bearer "):
         token = auth[7:]
-        _admin_sessions.pop(token, None)
-    # Also clear from query param (used by the UI for token passing)
-    token = request.query_params.get("token")
-    if token:
         _admin_sessions.pop(token, None)
     return {"status": "logged out"}
 

@@ -14,6 +14,46 @@ def _env_bool(name: str, default: bool = False) -> bool:
     return raw.strip().lower() in ("1", "true", "yes", "on")
 
 
+class AdminConfigError(RuntimeError):
+    """Raised at start-up when the admin API is enabled with unsafe credentials."""
+
+
+_MIN_ADMIN_PASSWORD_LEN = 12
+_WEAK_ADMIN_PASSWORDS = {
+    "admin", "administrator", "password", "passw0rd", "changeme", "secret",
+    "letmein", "root", "12345678", "123456789012", "qwertyuiop12",
+}
+
+
+def validate_admin_config(enabled: bool, username: str, password: str) -> None:
+    """Refuse an enabled admin API with a missing, weak or placeholder password.
+
+    Called once at start-up. Never echoes the password value in the error.
+    """
+    if not enabled:
+        return
+    if not (username or "").strip():
+        raise AdminConfigError("CLIP_ADMIN_ENABLED is true but CLIP_ADMIN_USERNAME is empty")
+    pw = password or ""
+    low = pw.lower()
+    problem = None
+    if not pw:
+        problem = "is not set"
+    elif len(pw) < _MIN_ADMIN_PASSWORD_LEN:
+        problem = f"is shorter than {_MIN_ADMIN_PASSWORD_LEN} characters"
+    elif low in _WEAK_ADMIN_PASSWORDS or "changethis" in low or "changeme" in low:
+        problem = "is a common or placeholder value"
+    elif len(set(pw)) < 5:
+        problem = "has too little variety"
+    elif username.strip().lower() in low:
+        problem = "contains the username"
+    if problem:
+        raise AdminConfigError(
+            f"CLIP_ADMIN_ENABLED is true but CLIP_ADMIN_PASSWORD {problem}. "
+            "Set a strong, unique password or disable the admin API."
+        )
+
+
 class Settings:
     """App settings, resolved once at import time."""
 
@@ -70,9 +110,11 @@ class Settings:
 
     # --- Admin / monitoring settings ----------------------------------------
 
-    admin_enabled: bool = _env_bool("CLIP_ADMIN_ENABLED", True)
+    # Off by default. When enabled, start-up fails unless CLIP_ADMIN_PASSWORD is
+    # strong (see validate_admin_config). There is no default password.
+    admin_enabled: bool = _env_bool("CLIP_ADMIN_ENABLED", False)
     admin_username: str = os.getenv("CLIP_ADMIN_USERNAME", "admin")
-    admin_password: str = os.getenv("CLIP_ADMIN_PASSWORD", "admin")  # ⚠️ change in production!
+    admin_password: str = os.getenv("CLIP_ADMIN_PASSWORD", "")
 
     # --- Code / upload settings -----------------------------------------------
 

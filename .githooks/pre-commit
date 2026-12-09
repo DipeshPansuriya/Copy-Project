@@ -13,7 +13,8 @@ SCRIPTS_DIR="$ROOT/scripts"
 echo "🔍 Running pre-commit checks..."
 
 # 1. Block .env files from being committed
-if git diff --cached --name-only --diff-filter=ACM | grep -qE '(^|/)\.env($|\.)'; then
+# (.env.example / .env.sample / .env.template are the safe templates and are allowed.)
+if git diff --cached --name-only --diff-filter=ACM | grep -E '(^|/)\.env($|\.)' | grep -qvE '(^|/)\.env\.(example|sample|template)$'; then
   echo "❌ .env file(s) must not be committed — use .env.example"
   exit 1
 fi

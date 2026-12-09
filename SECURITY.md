@@ -175,7 +175,8 @@ Internet
 | `CLIP_MAX_TTL` | `86400` | Max TTL in seconds (24h) |
 | `CLIP_MAX_FAILED_ATTEMPTS` | `5` | Max failed attempts before lockout |
 | `CLIP_LOCKOUT_SECONDS` | `300` | Lockout duration in seconds |
-| `CLIP_ADMIN_PASSWORD` | `admin` | ⚠️ CHANGE IN PRODUCTION |
+| `CLIP_ADMIN_ENABLED` | `false` | Admin API is off unless set to `true` |
+| `CLIP_ADMIN_PASSWORD` | (empty) | Required when admin is enabled; start-up fails if missing, under 12 chars, common/placeholder, or contains the username |
 | `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | `minioadmin` | Change in production |
 
 > Never commit `.env` or secrets to version control. Use `.env.example` as a template.

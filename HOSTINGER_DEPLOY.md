@@ -97,10 +97,12 @@ CLIP_MAX_FAILED_ATTEMPTS=5
 CLIP_LOCKOUT_SECONDS=300
 CLIP_PASSWORD_PROTECTION=true
 
-# Admin — CHANGE THESE!
-CLIP_ADMIN_ENABLED=true
+# Admin API is OFF by default. To enable it, set CLIP_ADMIN_ENABLED=true and a
+# strong CLIP_ADMIN_PASSWORD (12+ chars). The app will not start with a weak or
+# placeholder password.
+CLIP_ADMIN_ENABLED=false
 CLIP_ADMIN_USERNAME=admin
-CLIP_ADMIN_PASSWORD=ChangeThisToAStrongPassword123!
+CLIP_ADMIN_PASSWORD=
 
 # Redis (optional, for caching in multi-instance)
 # REDIS_URL=redis://localhost:6379/0
@@ -345,7 +347,7 @@ If you expect large file uploads, adjust these:
 
 ## 🔒 Security Checklist
 
-- [ ] Change default admin password (`CLIP_ADMIN_PASSWORD`)
+- [ ] If you enable the admin API, set a strong `CLIP_ADMIN_PASSWORD` (there is no default; the app will not start otherwise)
 - [ ] Change `CLIP_ALLOWED_HOSTS` to your domain only
 - [ ] Change `CLIP_CORS_ORIGINS` to your HTTPS domain
 - [ ] Enable SSL/TLS (Certbot)

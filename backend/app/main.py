@@ -16,7 +16,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from . import deps
 from .api import items_router, admin_router
 from .cache import cache
-from .config import settings
+from .config import settings, validate_admin_config
 from .deps import create_database
 from .purge import purge_loop
 from .storage import create_storage, ensure_storage_dirs
@@ -29,6 +29,8 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Fail fast on an enabled admin API with a missing/weak/placeholder password.
+    validate_admin_config(settings.admin_enabled, settings.admin_username, settings.admin_password)
     ensure_storage_dirs()
 
     deps.db = create_database()

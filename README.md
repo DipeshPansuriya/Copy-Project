@@ -171,13 +171,19 @@ A lightweight admin dashboard is available at `http://localhost:8000/admin.html`
 - **Audit log**: view all clipboard actions (create, retrieve, delete) with IP address and user agent
 
 **Access:**
-The dashboard requires admin credentials. Set these in your `.env`:
+The admin API is **off by default**. To turn it on, set these in your `.env`:
 
 ```bash
 CLIP_ADMIN_ENABLED=true
 CLIP_ADMIN_USERNAME=admin
-CLIP_ADMIN_PASSWORD=your-secure-password
+CLIP_ADMIN_PASSWORD=<a strong unique password, 12+ characters>
 ```
+
+When enabled, the app refuses to start if the password is missing, shorter than
+12 characters, a common/placeholder value (for example `admin` or
+`ChangeThisToAStrongPassword123!`), or contains the username. Admin session
+tokens are accepted only in the `Authorization: Bearer <token>` header, never in
+the URL.
 
 Then navigate to `http://localhost:8000/admin.html` and log in with those credentials.
 
