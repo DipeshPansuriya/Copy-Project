@@ -10,11 +10,15 @@ from typing import Optional
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, PlainTextResponse
 from pydantic import BaseModel
+from slowapi import Limiter
+from slowapi.util import get_remote_address
 
 from .. import deps
 from ..config import settings
 
 router = APIRouter(prefix="/admin")
+
+limiter = Limiter(key_func=get_remote_address)
 
 # In-memory admin session store (simple token-based, for v1)
 # In production, use Redis + proper session management
@@ -22,8 +26,8 @@ _admin_sessions: dict[str, float] = {}  # token -> expiry timestamp
 _ADMIN_LOG_LINES: deque = deque(maxlen=1000)  # last 1000 log lines
 
 # Session lifetime (seconds) and hard cap on concurrent sessions.
-ADMIN_SESSION_TTL = 3600
-MAX_ADMIN_SESSIONS = 100
+ADMIN_SESSION_TTL = settings.admin_session_ttl
+MAX_ADMIN_SESSIONS = settings.max_admin_sessions
 
 
 class AdminToken(BaseModel):
@@ -88,7 +92,8 @@ def _require_admin(request: Request) -> None:
 
 
 @router.post("/login", response_model=AdminToken)
-async def admin_login(username: str = Form(...), password: str = Form(...)):
+@limiter.limit(settings.admin_rate_limit)
+async def admin_login(request: Request, username: str = Form(...), password: str = Form(...)):
     """Authenticate and return an admin session token."""
     if not settings.admin_enabled:
         raise HTTPException(status_code=404, detail="Admin API disabled")
@@ -106,6 +111,10 @@ async def admin_logout(request: Request):
     auth = request.headers.get("authorization", "")
     if auth.startswith("Bearer "):
         token = auth[7:]
+        _admin_sessions.pop(token, None)
+    # Also clear from query param (used by the UI for token passing)
+    token = request.query_params.get("token")
+    if token:
         _admin_sessions.pop(token, None)
     return {"status": "logged out"}
 
@@ -215,6 +224,17 @@ async def admin_delete_entry(request: Request, code: str):
     await deps.get_storage().delete(row["object_key"])
     await deps.db.delete_item(code)
     return {"status": "deleted", "code": code}
+
+
+@router.get("/audit")
+async def admin_audit(request: Request, limit: int = 100):
+    """View audit log entries (admin only)."""
+    _require_admin(request)
+    rows = await deps.db.query(
+        "SELECT action, code, ip_address, timestamp, user_agent FROM audit_log ORDER BY timestamp DESC LIMIT ?",
+        (limit,),
+    )
+    return {"audit": rows, "count": len(rows)}
 
 
 @router.get("/system")

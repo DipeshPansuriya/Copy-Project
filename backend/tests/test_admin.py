@@ -144,3 +144,60 @@ class TestConstantTimeComparison:
         assert admin._verify_admin_credentials("u", "x") is False
         assert admin._verify_admin_credentials("x", "p") is False
         assert admin._verify_admin_credentials("", "") is False
+
+
+class TestAdminAuditEndpoint:
+    """Verify GET /admin/audit returns audit entries."""
+
+    async def _token(self, client):
+        resp = await client.post(
+            "/admin/login",
+            data={"username": "testadmin", "password": "test-password-123"},
+        )
+        return resp.json()["token"]
+
+    async def test_audit_endpoint_requires_auth(self, admin_client):
+        """Admin audit should require token."""
+        resp = await admin_client.get("/admin/audit")
+        assert resp.status_code == 401
+
+    async def test_audit_endpoint_with_token(self, admin_client):
+        """Admin audit should return audit entries with valid token."""
+        token = await self._token(admin_client)
+
+        # Create an item via API so audit entries are written
+        await admin_client.post(
+            "/api/send",
+            data={"kind": "text", "text": "audit test content"},
+        )
+
+        resp = await admin_client.get(
+            "/admin/audit", headers={"Authorization": f"Bearer {token}"}
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert "audit" in data
+        assert "count" in data
+        assert data["count"] >= 1
+
+
+class TestAdminDashboardPage:
+    """Verify the admin dashboard HTML page is served."""
+
+    async def test_admin_html_served(self, admin_client):
+        """GET /admin.html returns 200 and contains admin content."""
+        resp = await admin_client.get("/admin.html")
+        assert resp.status_code == 200
+        assert "text/html" in resp.headers["content-type"]
+        body = resp.text.lower()
+        assert "admin" in body
+        assert "dashboard" in body
+
+    async def test_admin_html_no_password_leak(self, admin_client):
+        """The admin dashboard HTML must not contain password values."""
+        resp = await admin_client.get("/admin.html")
+        assert resp.status_code == 200
+        body = resp.text
+        # The test password from admin_client fixture should not appear
+        assert "test-password-123" not in body
+        assert "password-123" not in body

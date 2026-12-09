@@ -24,6 +24,7 @@ class SendResponse(BaseModel):
     expires_at: str
     one_shot: bool
     url: str
+    qr_code: Optional[str] = None  # base64-encoded PNG
 
 
 class ItemInfo(BaseModel):

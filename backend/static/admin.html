@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Admin Dashboard — OpenClipboard</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔧</text></svg>" />
+  <link rel="stylesheet" href="/style.css" />
+  <style>
+    /* Admin dashboard overrides */
+    .admin-layout { max-width: 1200px; margin: 1.5rem auto; padding: 0 1rem; display: grid; gap: 1rem; }
+    .admin-topbar { display: flex; align-items: center; justify-content: space-between; padding: 1rem 2rem; background: rgba(30,41,59,0.8); backdrop-filter: blur(8px); border-bottom: 1px solid rgba(255,255,255,0.06); position: sticky; top: 0; z-index: 10; }
+    .admin-brand { display: flex; align-items: center; gap: 0.75rem; }
+    .admin-brand h1 { font-size: 1.1rem; font-weight: 700; }
+    .admin-actions { display: flex; gap: 0.5rem; }
+    .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; }
+    .stat-card { background: var(--panel); border-radius: 10px; padding: 1rem; border: 1px solid rgba(255,255,255,0.06); }
+    .stat-card__label { font-size: 0.8rem; color: var(--muted); margin-bottom: 0.25rem; }
+    .stat-card__value { font-size: 1.5rem; font-weight: 700; color: var(--text); }
+    .stat-card__value.ok { color: var(--ok); }
+    .stat-card__value.err { color: var(--err); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { text-align: left; padding: 0.6rem 0.75rem; border-bottom: 1px solid rgba(255,255,255,0.06); }
+    th { color: var(--muted); font-weight: 600; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.5px; }
+    tr:hover { background: rgba(255,255,255,0.02); }
+    .btn--sm { padding: 0.4rem 0.75rem; font-size: 0.8rem; }
+    .btn--danger { background: var(--err); color: #fff; }
+    .btn--danger:hover { filter: brightness(1.1); }
+    .badge { display: inline-block; padding: 0.2rem 0.5rem; border-radius: 999px; font-size: 0.7rem; font-weight: 600; }
+    .badge--ok { background: rgba(74,222,128,0.15); color: var(--ok); }
+    .badge--err { background: rgba(248,113,113,0.15); color: var(--err); }
+    .badge--warn { background: rgba(251,191,36,0.15); color: #fbbf24; }
+    .login-card { max-width: 400px; margin: 4rem auto; }
+    .login-form { display: flex; flex-direction: column; gap: 0.75rem; }
+    .login-form input { background: #0b1220; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; color: var(--text); padding: 0.7rem 1rem; font-size: 0.95rem; }
+    .login-form input:focus { outline: none; border-color: var(--accent); }
+    .section { display: none; }
+    .section.is-active { display: block; }
+    .tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid rgba(255,255,255,0.08); margin-bottom: 1rem; padding-bottom: 0.5rem; }
+    .tab { background: transparent; border: none; color: var(--muted); padding: 0.5rem 0.9rem; font-size: 0.9rem; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
+    .tab.is-active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+    .tab:hover:not(.is-active) { color: var(--accent); }
+    .empty { text-align: center; color: var(--muted); padding: 2rem 1rem; font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <!-- Login view -->
+  <div id="login-view" class="section is-active">
+    <div class="card login-card">
+      <div class="card__head"><h2>🔧 Admin Login</h2></div>
+      <form class="login-form" id="login-form">
+        <input type="text" id="login-username" placeholder="Username" required autocomplete="username" />
+        <input type="password" id="login-password" placeholder="Password" required autocomplete="current-password" />
+        <button class="btn btn--primary" type="submit">Login</button>
+      </form>
+      <div class="error" id="login-error" hidden></div>
+    </div>
+  </div>
+
+  <!-- Dashboard view -->
+  <div id="dashboard-view" class="section">
+    <header class="admin-topbar">
+      <div class="admin-brand">
+        <span style="font-size:1.5rem">🔧</span>
+        <h1>Admin Dashboard</h1>
+      </div>
+      <div class="admin-actions">
+        <button class="btn btn--ghost btn--sm" id="logout-btn" type="button">Logout</button>
+      </div>
+    </header>
+
+    <div class="admin-layout">
+      <div class="tabs">
+        <button class="tab is-active" data-tab="overview">Overview</button>
+        <button class="tab" data-tab="entries">Entries</button>
+        <button class="tab" data-tab="audit">Audit Log</button>
+      </div>
+
+      <!-- Overview tab -->
+      <div class="section is-active" data-section="overview">
+        <div class="card">
+          <div class="card__head">
+            <h2>System Overview</h2>
+            <button class="btn btn--ghost btn--sm" id="refresh-overview" type="button">Refresh</button>
+          </div>
+          <div class="stat-grid" id="overview-stats">
+            <div class="empty">Loading...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Entries tab -->
+      <div class="section" data-section="entries">
+        <div class="card">
+          <div class="card__head">
+            <h2>Clipboard Entries</h2>
+            <button class="btn btn--ghost btn--sm" id="refresh-entries" type="button">Refresh</button>
+          </div>
+          <div id="entries-table-container">
+            <div class="empty">Loading...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Audit tab -->
+      <div class="section" data-section="audit">
+        <div class="card">
+          <div class="card__head">
+            <h2>Audit Log</h2>
+            <button class="btn btn--ghost btn--sm" id="refresh-audit" type="button">Refresh</button>
+          </div>
+          <div id="audit-table-container">
+            <div class="empty">Loading...</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/admin.js"></script>
+</body>
+</html>

@@ -11,6 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import deps
 from .api import items_router, admin_router
@@ -66,6 +67,43 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title=settings.app_name, lifespan=lifespan, docs_url="/api/docs")
 
 # --- Security middleware ---------------------------------------------------
+
+# 0. Extract X-Clip-Password header into request.state for API to use
+@app.middleware("http")
+async def password_header_middleware(request: Request, call_next):
+    if password := request.headers.get("X-Clip-Password"):
+        request.state.clip_password = password
+    return await call_next(request)
+
+
+class CSRFProtectMiddleware(BaseHTTPMiddleware):
+    """Protect POST /api/... requests with a referer-origin check.
+
+    Blocks POST requests to /api/ endpoints when the Referer or Origin
+    header does not contain the configured frontend host.
+    """
+
+    async def dispatch(self, request: Request, call_next):
+        if request.method == "POST" and request.url.path.startswith("/api/"):
+            referer = request.headers.get("referer", "")
+            origin = request.headers.get("origin", "")
+            host = settings.frontend_host
+            # Allow if either Referer or Origin matches the frontend host
+            if referer and host not in referer:
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "CSRF validation failed"},
+                )
+            if origin and host not in origin:
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "CSRF validation failed"},
+                )
+        response = await call_next(request)
+        return response
+
+
+app.add_middleware(CSRFProtectMiddleware)
 
 # 1. Trusted hosts — only allow known hosts (prevents Host header attacks)
 allowed_hosts = [h.strip() for h in settings.allowed_hosts.split(",") if h.strip()]
