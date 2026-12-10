@@ -167,15 +167,20 @@ Internet
 |----------|---------|-------------|
 | `CLIP_ALLOWED_HOSTS` | `localhost,127.0.0.1,0.0.0.0` | TrustedHostMiddleware allowlist |
 | `CLIP_CORS_ORIGINS` | `*` | CORS allowed origins (restrict in prod) |
+| `CLIP_TRUSTED_PROXIES` | (empty) | IPs/CIDRs of the reverse proxy whose `X-Forwarded-For` is trusted for rate limits and the audit log. Empty = never trusted. `*` and `/0` are refused at start-up |
 | `CLIP_RATE_LIMIT_SEND` | `20/minute` | Send endpoint rate limit |
 | `CLIP_RATE_LIMIT_RETRIEVE` | `30/minute` | Retrieve endpoint rate limit |
 | `CLIP_RATE_LIMIT_FILE` | `30/minute` | File download rate limit |
 | `CLIP_RATE_LIMIT_DELETE` | `10/minute` | Delete endpoint rate limit |
 | `CLIP_MAX_UPLOAD_MB` | `50` | Max upload size in MB |
+| `CLIP_MAX_TOTAL_STORAGE_MB` | `2048` | Total storage quota across live items; uploads past it get 507 (`0` = unlimited) |
+| `CLIP_LOOKUP_MAX_MISSES` / `CLIP_LOOKUP_WINDOW` | `10` / `300` | Unknown-code lookups per client IP before backoff starts |
+| `CLIP_LOOKUP_BLOCK_SECONDS` / `CLIP_LOOKUP_MAX_BLOCK_SECONDS` | `60` / `3600` | First block length (doubles per strike) and its cap |
 | `CLIP_MAX_TTL` | `86400` | Max TTL in seconds (24h) |
 | `CLIP_MAX_FAILED_ATTEMPTS` | `5` | Max failed attempts before lockout |
 | `CLIP_LOCKOUT_SECONDS` | `300` | Lockout duration in seconds |
-| `CLIP_ADMIN_PASSWORD` | `admin` | ⚠️ CHANGE IN PRODUCTION |
+| `CLIP_ADMIN_ENABLED` | `false` | Admin API is off unless set to `true` |
+| `CLIP_ADMIN_PASSWORD` | (empty) | Required when admin is enabled; start-up fails if missing, under 12 chars, common/placeholder, or contains the username |
 | `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` | `minioadmin` | Change in production |
 
 > Never commit `.env` or secrets to version control. Use `.env.example` as a template.
@@ -194,7 +199,7 @@ Install hooks to enforce security on every commit and push:
 ## 13. Known Limitations (v1)
 
 - No end-to-end encryption (content is stored plaintext at rest)
-- No user accounts (code is the only credential)
+- No user accounts (code is the only credential). The 6-digit code space is small (10^6): guessing is slowed by per-IP rate limits and a per-IP failed-lookup backoff (`app/lookup_guard.py`, in process memory, per worker, reset on restart). A distributed attacker using many IPs is not stopped by it; use `CLIP_PASSWORD_PROTECTION` for sensitive clips and keep TTLs short. A longer code would change the API and is not done here.
 - No audit log of who retrieved/deleted what
 - SQLite is single-writer; not suitable for multi-instance horizontal scaling without MinIO + shared DB
 

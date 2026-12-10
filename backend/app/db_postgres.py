@@ -31,6 +31,15 @@ CREATE TABLE IF NOT EXISTS items (
 );
 CREATE INDEX IF NOT EXISTS idx_items_expires ON items (expires_at);
 CREATE INDEX IF NOT EXISTS idx_items_locked ON items (locked_until) WHERE locked_until IS NOT NULL;
+CREATE TABLE IF NOT EXISTS audit_log (
+    id         BIGSERIAL PRIMARY KEY,
+    action     TEXT NOT NULL,      -- 'create', 'retrieve', 'delete', 'login'
+    code       TEXT,
+    ip_address TEXT,
+    timestamp  DOUBLE PRECISION NOT NULL,
+    user_agent TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_audit_log_timestamp ON audit_log (timestamp);
 """
 
 
@@ -41,12 +50,13 @@ def _row_to_dict(row: asyncpg.Record) -> dict[str, Any]:
 class Database:
     """PostgreSQL connection pool wrapper with the same interface as db.py."""
 
-    def __init__(self) -> None:
+    def __init__(self, dsn: str | None = None) -> None:
+        self._dsn = dsn
         self._pool: Optional[asyncpg.Pool] = None
 
     async def connect(self) -> None:
         self._pool = await asyncpg.create_pool(
-            settings.pg_dsn,
+            self._dsn or settings.pg_dsn,
             min_size=2,
             max_size=10,
             command_timeout=60,
@@ -203,6 +213,23 @@ class Database:
             return False
         await self.execute("DELETE FROM items WHERE code = $1", (code,))
         return True
+
+    async def audit_log(self, action: str, code: str | None = None,
+                        ip: str | None = None, user_agent: str | None = None) -> None:
+        """Record an audit log entry (same contract as the SQLite backend)."""
+        await self.execute(
+            "INSERT INTO audit_log (action, code, ip_address, timestamp, user_agent) "
+            "VALUES ($1, $2, $3, $4, $5)",
+            (action, code, ip, time.time(), user_agent),
+        )
+
+    async def list_audit(self, limit: int = 100) -> list[dict[str, Any]]:
+        """Most recent audit entries, newest first."""
+        return await self.query(
+            "SELECT action, code, ip_address, timestamp, user_agent "
+            "FROM audit_log ORDER BY timestamp DESC, id DESC LIMIT $1",
+            (limit,),
+        )
 
     async def get_locked_items(self) -> list[dict[str, Any]]:
         """List all currently locked items."""

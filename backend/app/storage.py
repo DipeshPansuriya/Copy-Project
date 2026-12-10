@@ -170,32 +170,35 @@ class MinioStorage(Storage):
         import tempfile
 
         total = 0
-        # Write chunks to a temp file on disk
+        # The temp file is always removed, including when the stream fails mid-way
+        # (size cap, quota, rejected type) or the MinIO upload errors.
         with tempfile.NamedTemporaryFile(delete=False) as tmp:
             tmp_path = tmp.name
+        try:
+            out = await to_thread.run_sync(open, tmp_path, "wb")
             try:
                 async for chunk in stream:
                     total += len(chunk)
-                    await to_thread.run_sync(tmp.write, chunk)
+                    await to_thread.run_sync(out.write, chunk)
             finally:
-                await to_thread.run_sync(tmp.close)
+                await to_thread.run_sync(out.close)
 
-        # Stream from temp file to MinIO
-        def _put_from_file() -> None:
-            with open(tmp_path, "rb") as fh:
-                fh.seek(0, os.SEEK_END)
-                file_size = fh.tell()
-                fh.seek(0)
-                self._client.put_object(
-                    self._bucket,
-                    key,
-                    fh,
-                    length=file_size,
-                    content_type=content_type,
-                )
+            def _put_from_file() -> None:
+                with open(tmp_path, "rb") as fh:
+                    self._client.put_object(
+                        self._bucket,
+                        key,
+                        fh,
+                        length=total,
+                        content_type=content_type,
+                    )
 
-        await to_thread.run_sync(_put_from_file)
-        os.unlink(tmp_path)
+            await to_thread.run_sync(_put_from_file)
+        finally:
+            try:
+                os.unlink(tmp_path)
+            except FileNotFoundError:
+                pass
         return total
 
     async def get(self, key: str) -> Optional[bytes]:

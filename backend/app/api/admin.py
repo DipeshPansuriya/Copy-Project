@@ -9,15 +9,13 @@ from collections import deque
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from pydantic import BaseModel
-from slowapi import Limiter
-from slowapi.util import get_remote_address
 
 from .. import deps
 from ..config import settings
 
 router = APIRouter(prefix="/admin")
 
-limiter = Limiter(key_func=get_remote_address)
+limiter = deps.limiter  # shared limiter: same client-IP key and 429 handler
 
 # In-memory admin session store (simple token-based, for v1)
 # In production, use Redis + proper session management
@@ -79,19 +77,15 @@ def _verify_admin_token(token: str | None) -> bool:
 
 def _require_admin(request: Request) -> None:
     """Dependency-style check: returns None if authorized, raises 401 if not."""
-    # Check Authorization header: Bearer <token>
+    # Header only: a token in the URL would leak into access logs and history.
     auth = request.headers.get("authorization", "")
-    if auth.startswith("Bearer "):
-        token = auth[7:]
-    else:
-        # Also check query param for simplicity in UI
-        token = request.query_params.get("token")
+    token = auth[7:] if auth.startswith("Bearer ") else None
     if not _verify_admin_token(token):
         raise HTTPException(status_code=401, detail="Admin authentication required")
 
 
 @router.post("/login", response_model=AdminToken)
-@limiter.limit(settings.admin_rate_limit)
+@limiter.limit(lambda: settings.admin_rate_limit)
 async def admin_login(request: Request, username: str = Form(...), password: str = Form(...)):
     """Authenticate and return an admin session token."""
     if not settings.admin_enabled:
@@ -110,10 +104,6 @@ async def admin_logout(request: Request):
     auth = request.headers.get("authorization", "")
     if auth.startswith("Bearer "):
         token = auth[7:]
-        _admin_sessions.pop(token, None)
-    # Also clear from query param (used by the UI for token passing)
-    token = request.query_params.get("token")
-    if token:
         _admin_sessions.pop(token, None)
     return {"status": "logged out"}
 
@@ -136,13 +126,11 @@ async def admin_health(request: Request):
         db_error = "internal error"
         logging.getLogger("openclip.admin").exception("health: database check failed")
 
-    try:
-        # Verify storage is reachable by listing or stat-ing a known key.
-        await deps.storage.stat("__health_probe__")
+    if await deps.storage_ok():
         storage_status = "ok"
-    except Exception:
+    else:
         storage_error = "internal error"
-        logging.getLogger("openclip.admin").exception("health: storage check failed")
+        logging.getLogger("openclip.admin").warning("health: storage check failed")
 
     overall = "ok" if db_status == "ok" and storage_status == "ok" else "degraded"
 
@@ -230,10 +218,7 @@ async def admin_delete_entry(request: Request, code: str):
 async def admin_audit(request: Request, limit: int = 100):
     """View audit log entries (admin only)."""
     _require_admin(request)
-    rows = await deps.db.query(
-        "SELECT action, code, ip_address, timestamp, user_agent FROM audit_log ORDER BY timestamp DESC LIMIT ?",
-        (limit,),
-    )
+    rows = await deps.db.list_audit(max(1, min(limit, 1000)))
     return {"audit": rows, "count": len(rows)}
 
 

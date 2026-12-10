@@ -11,12 +11,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from slowapi.errors import RateLimitExceeded
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import deps
 from .api import items_router, admin_router
 from .cache import cache
-from .config import settings
+from .clientip import parse_trusted_proxies
+from .config import settings, validate_admin_config
 from .deps import create_database
 from .purge import purge_loop
 from .storage import create_storage, ensure_storage_dirs
@@ -29,6 +31,9 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Fail fast on an enabled admin API with a missing/weak/placeholder password.
+    validate_admin_config(settings.admin_enabled, settings.admin_username, settings.admin_password)
+    parse_trusted_proxies(settings.trusted_proxies)  # fail fast on a bad/wildcard value
     ensure_storage_dirs()
 
     deps.db = create_database()
@@ -123,6 +128,20 @@ app.add_middleware(
 app.state.limiter = deps.limiter
 
 
+@app.exception_handler(RateLimitExceeded)
+async def rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:
+    """Over-limit requests get a clean 429 with Retry-After, never a 500."""
+    try:
+        retry_after = max(1, int(exc.limit.limit.get_expiry()))
+    except (AttributeError, TypeError, ValueError):
+        retry_after = 60
+    return JSONResponse(
+        status_code=429,
+        content={"detail": "Rate limit exceeded"},
+        headers={"Retry-After": str(retry_after)},
+    )
+
+
 # 4. Security headers on every response
 @app.middleware("http")
 async def security_headers(request: Request, call_next):
@@ -153,13 +172,18 @@ async def health() -> dict:
     """Enhanced health check with DB and storage verification."""
     stats = None
     db_status = "error"
-    storage_status = "ok"  # placeholder until real check is implemented
+    storage_status = "error"
 
     try:
         stats = await deps.db.stats()
         db_status = "ok"
     except Exception:
         log.warning("database health check failed")
+
+    if await deps.storage_ok():
+        storage_status = "ok"
+    else:
+        log.warning("storage health check failed")
 
     overall = "ok" if db_status == "ok" and storage_status == "ok" else "degraded"
 

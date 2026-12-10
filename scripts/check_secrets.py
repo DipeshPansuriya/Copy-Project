@@ -144,7 +144,7 @@ def scan_repo(quick: bool = False) -> list[tuple[Path, int, str]]:
             file_findings = scan_file(path)
         except Exception:
             continue
-        for line_no, _match, rule_name in file_findings:
+        for line_no, rule_name in file_findings:
             findings.append((path, line_no, rule_name))
     return findings
 

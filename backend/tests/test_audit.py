@@ -55,3 +55,20 @@ class TestAuditLog:
         """No entries should exist initially."""
         rows = await db.query("SELECT COUNT(*) as cnt FROM audit_log")
         assert rows[0]["cnt"] == 0
+
+
+class TestListAudit:
+    """list_audit() is the backend-neutral read used by GET /admin/audit."""
+
+    async def test_list_audit_newest_first_with_limit(self, tmp_path):
+        db = Database(str(tmp_path / "la.db"))
+        await db.connect()
+        try:
+            await db.audit_log(action="create", code="1", ip="1.1.1.1", user_agent="ua")
+            await db.audit_log(action="retrieve", code="1")
+            rows = await db.list_audit(1)
+            assert len(rows) == 1 and rows[0]["action"] == "retrieve"
+            rows = await db.list_audit(10)
+            assert set(rows[0]) == {"action", "code", "ip_address", "timestamp", "user_agent"}
+        finally:
+            await db.close()

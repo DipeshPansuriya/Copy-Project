@@ -16,8 +16,10 @@ from fastapi.responses import Response, StreamingResponse
 
 from .. import deps
 from ..cache import cache
+from ..clientip import client_ip
 from ..config import settings
 from ..filetype import detect_mime
+from ..lookup_guard import guard as lookup_guard
 from ..schemas import ItemInfo, RetrieveResponse, SendResponse, StatsResponse, _iso, info_from_row
 
 router = APIRouter(prefix="/api")
@@ -85,6 +87,18 @@ def _verify_image_mime(data: bytes) -> str:
     return mime
 
 
+# Bytes of uploads currently being written by this process. Added to the stored
+# total so parallel uploads cannot jointly overshoot the quota.
+_inflight_bytes = 0
+
+
+def _quota_error(limit: int) -> HTTPException:
+    return HTTPException(
+        status_code=507,
+        detail=f"Server storage is full ({limit // (1024 * 1024)} MB limit). Try again later.",
+    )
+
+
 async def _stream_upload_with_validation(
     storage,
     file: UploadFile,
@@ -92,60 +106,79 @@ async def _stream_upload_with_validation(
     max_bytes: int,
     kind: str,
 ):
-    """Stream an uploaded file directly to storage without loading into memory.
+    """Stream an uploaded file to storage chunk by chunk, never buffering it.
 
-    Reads the file in chunks, enforces size limits per-chunk, captures magic
-    bytes from the first chunks for type verification, and streams everything
-    to storage via put_stream().
+    Only the first chunk is held back to verify the real file type by magic
+    bytes; everything after is written as it is read. Enforces the per-file
+    cap (413) and the total storage quota (507) while reading, and removes the
+    partial blob on any failure.
 
     Returns (size, content_type).
     """
-    size = 0
-    magic_prefix = bytearray()
-    chunks: list[bytes] = []
+    global _inflight_bytes
 
-    while True:
+    quota = settings.max_total_bytes
+    used = (await deps.get_db().stats())["bytes"] if quota else 0
+    size = 0
+    counted = 0
+    magic_prefix = bytearray()
+    head: list[bytes] = []
+
+    async def _read() -> bytes:
+        nonlocal size, counted
+        global _inflight_bytes
         chunk = await file.read(settings.chunk_size)
         if not chunk:
-            break
-
+            return b""
         size += len(chunk)
         if size > max_bytes:
             raise HTTPException(
                 status_code=413,
                 detail=f"File exceeds the {max_bytes // (1024 * 1024)} MB limit",
             )
+        _inflight_bytes += len(chunk)
+        counted += len(chunk)
+        if quota and used + _inflight_bytes > quota:
+            raise _quota_error(quota)
+        return chunk
 
-        # Capture magic bytes from the beginning
-        if len(magic_prefix) < settings.magic_bytes_len:
-            needed = settings.magic_bytes_len - len(magic_prefix)
-            magic_prefix.extend(chunk[:needed])
+    try:
+        # Read just enough to sniff the type, then validate before storing anything.
+        while len(magic_prefix) < settings.magic_bytes_len:
+            chunk = await _read()
+            if not chunk:
+                break
+            head.append(chunk)
+            magic_prefix.extend(chunk[: settings.magic_bytes_len - len(magic_prefix)])
 
-        chunks.append(chunk)
+        if size == 0:
+            raise HTTPException(status_code=422, detail="Empty content")
 
-    if size == 0:
-        raise HTTPException(status_code=422, detail="Empty content")
+        magic_bytes = bytes(magic_prefix)
+        if kind == "image":
+            content_type = _verify_image_mime(magic_bytes)
+        else:
+            if _is_executable(magic_bytes):
+                raise HTTPException(status_code=422, detail="Executable file types are not allowed")
+            content_type = detect_mime(magic_bytes)
 
-    # Determine content type from magic bytes
-    magic_bytes = bytes(magic_prefix)
-    if kind == "image":
-        content_type = _verify_image_mime(magic_bytes)
-    else:
-        if _is_executable(magic_bytes):
-            raise HTTPException(status_code=422, detail="Executable file types are not allowed")
-        content_type = detect_mime(magic_bytes)
+        async def _body():
+            for chunk in head:
+                yield chunk
+            while chunk := await _read():
+                yield chunk
 
-    # Stream all chunks to storage
-    async def _full_stream():
-        for chunk in chunks:
-            yield chunk
-
-    await storage.put_stream(object_key, _full_stream(), content_type)
-    return size, content_type
+        await storage.put_stream(object_key, _body(), content_type)
+        return size, content_type
+    except BaseException:
+        await storage.delete(object_key)  # drop any partial blob
+        raise
+    finally:
+        _inflight_bytes -= counted
 
 
 @router.post("/send", response_model=SendResponse)
-@deps.limiter.limit(settings.rate_limit_send)
+@deps.limiter.limit(lambda: settings.rate_limit_send)
 async def send(
     request: Request,
     kind: str = Form("text"),
@@ -197,6 +230,14 @@ async def send(
         data = text.encode("utf-8")
         content_type = "text/plain; charset=utf-8"
         size = len(data)
+        if size > settings.max_upload_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Text exceeds the {settings.max_upload_bytes // (1024 * 1024)} MB limit",
+            )
+        quota = settings.max_total_bytes
+        if quota and (await db.stats())["bytes"] + _inflight_bytes + size > quota:
+            raise _quota_error(quota)
     else:
         if file is None or file.filename is None:
             raise HTTPException(status_code=422, detail="No file uploaded")
@@ -240,6 +281,7 @@ async def send(
             code = candidate
             break
     if code is None:
+        await storage.delete(object_key)  # do not orphan the blob
         raise HTTPException(status_code=503, detail="Could not allocate a code, retry soon")
 
     try:
@@ -254,7 +296,7 @@ async def send(
             one_shot=bool(one_shot),
             password_hash=password_hash,
         )
-        ip = request.client.host if request.client else "unknown"
+        ip = client_ip(request)
         user_agent = request.headers.get("user-agent", "")
         await db.audit_log(action="create", code=code, ip=ip, user_agent=user_agent)
     except Exception:
@@ -285,7 +327,20 @@ async def send(
     )
 
 
-async def _live_item(code: str):
+def _enforce_lookup_guard(request: Request) -> str:
+    """429 if this client keeps guessing unknown codes. Returns the client IP."""
+    ip = client_ip(request)
+    wait = lookup_guard.check(ip)
+    if wait:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many failed lookups. Try again later.",
+            headers={"Retry-After": str(wait)},
+        )
+    return ip
+
+
+async def _live_item(code: str, ip: str):
     """Return a live item row, or raise 404/410/423.
 
     Lazy purge: expired or already-retrieved one-shot items are deleted here
@@ -295,6 +350,7 @@ async def _live_item(code: str):
     db = deps.get_db()
     row = await db.get_item(code)
     if row is None:
+        lookup_guard.record_miss(ip)
         raise HTTPException(status_code=404, detail="No such code (it may have expired)")
 
     # Check lockout status
@@ -325,13 +381,13 @@ def _password_matches(password: str, password_hash: str) -> bool:
         return False
 
 
-async def _authorized_item(code: str, password: str | None):
+async def _authorized_item(code: str, password: str | None, ip: str):
     """Return a live row the caller may access, or raise 401/404/410/423.
 
     The single gate for every endpoint that reads or deletes a protected item,
     so they all share one failed-attempt counter and lockout.
     """
-    row = await _live_item(code)
+    row = await _live_item(code, ip)
     if not row["password_hash"]:
         return row
 
@@ -360,7 +416,7 @@ async def _authorized_item(code: str, password: str | None):
 
 
 @router.get("/retrieve/{code}", response_model=RetrieveResponse)
-@deps.limiter.limit(settings.rate_limit_retrieve)
+@deps.limiter.limit(lambda: settings.rate_limit_retrieve)
 async def retrieve(
     request: Request,
     code: str,
@@ -373,14 +429,14 @@ async def retrieve(
     `X-Clip-Password` header (preferred) or the `password` query parameter
     (for backwards compatibility).
     """
+    ip = _enforce_lookup_guard(request)
     if not _valid_code(code):
         raise HTTPException(status_code=400, detail="Invalid code format")
     # Prefer header; fall back to query param for backwards compat.
     pw = getattr(request.state, "clip_password", None) or password
-    row = await _authorized_item(code, pw)
+    row = await _authorized_item(code, pw, ip)
 
     db = deps.get_db()
-    ip = request.client.host if request.client else "unknown"
     user_agent = request.headers.get("user-agent", "")
     await db.audit_log(action="retrieve", code=code, ip=ip, user_agent=user_agent)
 
@@ -401,7 +457,7 @@ async def retrieve(
 
 
 @router.get("/item/{code}", response_model=ItemInfo)
-@deps.limiter.limit(settings.rate_limit_retrieve)
+@deps.limiter.limit(lambda: settings.rate_limit_retrieve)
 async def item_info(request: Request, code: str, password: str | None = None):
     """Lightweight status check (used for live countdowns).
 
@@ -409,15 +465,16 @@ async def item_info(request: Request, code: str, password: str | None = None):
     `X-Clip-Password` header (preferred) or the `password` query parameter
     (for backwards compatibility).
     """
+    ip = _enforce_lookup_guard(request)
     if not _valid_code(code):
         raise HTTPException(status_code=400, detail="Invalid code format")
     pw = getattr(request.state, "clip_password", None) or password
-    row = await _authorized_item(code, pw)
+    row = await _authorized_item(code, pw, ip)
     return info_from_row(row)
 
 
 @router.get("/file/{code}")
-@deps.limiter.limit(settings.rate_limit_file)
+@deps.limiter.limit(lambda: settings.rate_limit_file)
 async def download_file(request: Request, code: str, password: str | None = None):
     """Stream the blob. One-shot entries are deleted after the download.
 
@@ -425,11 +482,12 @@ async def download_file(request: Request, code: str, password: str | None = None
     `X-Clip-Password` header (preferred) or the `password` query parameter
     (for backwards compatibility).
     """
+    ip = _enforce_lookup_guard(request)
     if not _valid_code(code):
         raise HTTPException(status_code=400, detail="Invalid code format")
     pw = getattr(request.state, "clip_password", None) or password
     db = deps.get_db()
-    row = await _authorized_item(code, pw)
+    row = await _authorized_item(code, pw, ip)
     storage = deps.get_storage()
 
     stream = await storage.stream(row["object_key"])
@@ -473,7 +531,7 @@ async def download_file(request: Request, code: str, password: str | None = None
 
 
 @router.delete("/item/{code}")
-@deps.limiter.limit(settings.rate_limit_delete)
+@deps.limiter.limit(lambda: settings.rate_limit_delete)
 async def delete_item(request: Request, code: str, password: str | None = None):
     """Delete a live entry immediately.
 
@@ -481,14 +539,14 @@ async def delete_item(request: Request, code: str, password: str | None = None):
     password via the `X-Clip-Password` header (preferred) or the
     `password` query parameter (for backwards compatibility).
     """
+    ip = _enforce_lookup_guard(request)
     if not _valid_code(code):
         raise HTTPException(status_code=400, detail="Invalid code format")
     pw = getattr(request.state, "clip_password", None) or password
     db = deps.get_db()
-    row = await _authorized_item(code, pw)
+    row = await _authorized_item(code, pw, ip)
     await deps.get_storage().delete(row["object_key"])
     await db.delete_item(code)
-    ip = request.client.host if request.client else "unknown"
     user_agent = request.headers.get("user-agent", "")
     await db.audit_log(action="delete", code=code, ip=ip, user_agent=user_agent)
     await cache.delete("stats:snapshot")
@@ -496,7 +554,7 @@ async def delete_item(request: Request, code: str, password: str | None = None):
 
 
 @router.get("/stats", response_model=StatsResponse)
-@deps.limiter.limit(settings.rate_limit_retrieve)
+@deps.limiter.limit(lambda: settings.rate_limit_retrieve)
 async def stats(request: Request):
     """Return active item count and total bytes (cached for 30 seconds)."""
     cached = await cache.get("stats:snapshot")

@@ -108,6 +108,14 @@ Bucket: clipboard
 Objects: {uuid1}/{uuid2}, {uuid3}/{uuid4}, ...
 ```
 
+### Audit log (both backends)
+
+`audit_log(id, action, code, ip_address, timestamp, user_agent)` with an index on
+`timestamp`. The SQLite and PostgreSQL backends create it on connect and expose the
+same `audit_log()` and `list_audit()` methods. The PostgreSQL tests in
+`backend/tests/test_postgres.py` run when `CLIP_TEST_PG_DSN` points at a throwaway
+database (its tables are dropped).
+
 ## 9. Migration Strategy
 
 SQLite is file-based. For future migrations:
