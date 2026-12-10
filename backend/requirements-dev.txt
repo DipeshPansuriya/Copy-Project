@@ -9,7 +9,7 @@ httpx>=0.29.0
 # Linting & static analysis (used by .github/workflows/quality.yml)
 black>=24.0
 flake8>=7.5.0
-isort>=5.13
+isort>=9.0.2
 mypy>=2.4.1
 
 # Security scanning (used by .github/workflows/security.yml)
