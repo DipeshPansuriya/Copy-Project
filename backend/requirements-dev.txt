@@ -15,4 +15,4 @@ mypy>=2.4.1
 # Security scanning (used by .github/workflows/security.yml)
 bandit>=1.7
 pip-audit>=2.10  # dependency advisories (replaces safety, which pulled in an advisory-hit filelock)
-detect-secrets>=1.4
+detect-secrets>=1.5.0
