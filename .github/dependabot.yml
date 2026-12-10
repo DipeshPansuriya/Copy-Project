@@ -26,3 +26,16 @@ updates:
     labels:
       - "dependencies"
       - "docker"
+
+  # GitHub Actions (all actions are pinned by SHA; Dependabot bumps the SHA
+  # and the version comment together)
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+    open-pull-requests-limit: 5
+    labels:
+      - "dependencies"
+      - "github_actions"

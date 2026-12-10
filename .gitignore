@@ -48,8 +48,7 @@ env/
 .env.local
 .env.*.local
 
-# Docker
-.dockerignore
+# Docker: .dockerignore must be committed (backend/.dockerignore)
 
 # Data and uploads
 backend/data/
