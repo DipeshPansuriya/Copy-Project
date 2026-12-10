@@ -6,6 +6,7 @@ the direct peer is one of them; the client is then the right-most hop that is
 not itself a trusted proxy, so a client-supplied left-hand value cannot spoof
 the address. Empty (default) means never trust forwarded headers.
 """
+
 from __future__ import annotations
 
 import ipaddress
@@ -28,7 +29,9 @@ def parse_trusted_proxies(raw: str) -> tuple[_Net, ...]:
         try:
             net = ipaddress.ip_network(part, strict=False)
         except ValueError as exc:
-            raise ValueError(f"CLIP_TRUSTED_PROXIES: invalid entry {part!r} (use IPs or CIDRs, never '*')") from exc
+            raise ValueError(
+                f"CLIP_TRUSTED_PROXIES: invalid entry {part!r} (use IPs or CIDRs, never '*')"
+            ) from exc
         if net.prefixlen == 0:
             raise ValueError("CLIP_TRUSTED_PROXIES must not trust every address (/0)")
         nets.append(net)

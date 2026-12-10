@@ -1,4 +1,5 @@
 """Tests for audit logging functionality."""
+
 import pytest
 
 from app.db import Database
@@ -46,9 +47,7 @@ class TestAuditLog:
         """Multiple audit entries should be stored."""
         await db.audit_log(action="create", code="111111")
         await db.audit_log(action="retrieve", code="111111")
-        rows = await db.query(
-            "SELECT COUNT(*) as cnt FROM audit_log WHERE code=?", ("111111",)
-        )
+        rows = await db.query("SELECT COUNT(*) as cnt FROM audit_log WHERE code=?", ("111111",))
         assert rows[0]["cnt"] == 2
 
     async def test_audit_log_empty(self, db):

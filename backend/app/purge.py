@@ -4,6 +4,7 @@ A single async loop sweeps the database every `purge_interval` seconds and
 permanently deletes everything that is past its TTL (or a one-shot item that
 has already been retrieved): both the object-storage blob and the metadata row.
 """
+
 from __future__ import annotations
 
 import asyncio

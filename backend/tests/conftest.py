@@ -24,7 +24,9 @@ os.environ.setdefault("CLIP_RATE_LIMIT_DELETE", "1000/minute")
 os.environ.setdefault("CLIP_MAX_FAILED_ATTEMPTS", "5")
 os.environ.setdefault("CLIP_LOCKOUT_SECONDS", "300")
 os.environ.setdefault("CLIP_PASSWORD_PROTECTION", "true")
-os.environ.setdefault("CLIP_LOOKUP_MAX_MISSES", "100000")  # tests probe many 404s; lookup-guard tests lower it
+os.environ.setdefault(
+    "CLIP_LOOKUP_MAX_MISSES", "100000"
+)  # tests probe many 404s; lookup-guard tests lower it
 os.environ.setdefault("CLIP_ADMIN_ENABLED", "false")
 os.environ.setdefault("CLIP_ADMIN_RATE_LIMIT", "1000/minute")
 

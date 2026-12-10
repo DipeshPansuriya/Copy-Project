@@ -10,9 +10,10 @@ import pytest
 @pytest.fixture
 async def admin_client(monkeypatch):
     """Client with the admin API enabled and known credentials."""
+    from httpx import ASGITransport, AsyncClient
+
     from app.config import settings
     from app.main import app
-    from httpx import ASGITransport, AsyncClient
 
     monkeypatch.setattr(settings, "admin_enabled", True, raising=False)
     monkeypatch.setattr(settings, "admin_username", "testadmin", raising=False)
@@ -72,17 +73,13 @@ class TestAdminAuth:
     async def test_health_with_token(self, admin_client):
         """Valid bearer token grants access."""
         token = await self._token(admin_client)
-        resp = await admin_client.get(
-            "/admin/health", headers={"Authorization": f"Bearer {token}"}
-        )
+        resp = await admin_client.get("/admin/health", headers={"Authorization": f"Bearer {token}"})
         assert resp.status_code == 200
         assert resp.json()["status"] in ("ok", "degraded")
 
     async def test_invalid_token_rejected(self, admin_client):
         """A bogus token returns 401."""
-        resp = await admin_client.get(
-            "/admin/health", headers={"Authorization": "Bearer deadbeef"}
-        )
+        resp = await admin_client.get("/admin/health", headers={"Authorization": "Bearer deadbeef"})
         assert resp.status_code == 401
 
     async def test_entries_listing(self, admin_client):
@@ -113,9 +110,10 @@ class TestAdminDisabled:
 
     async def test_login_404_when_disabled(self, monkeypatch):
         """Login returns 404 when CLIP_ADMIN_ENABLED is false."""
+        from httpx import ASGITransport, AsyncClient
+
         from app.config import settings
         from app.main import app
-        from httpx import ASGITransport, AsyncClient
 
         monkeypatch.setattr(settings, "admin_enabled", False, raising=False)
 
@@ -171,9 +169,7 @@ class TestAdminAuditEndpoint:
             data={"kind": "text", "text": "audit test content"},
         )
 
-        resp = await admin_client.get(
-            "/admin/audit", headers={"Authorization": f"Bearer {token}"}
-        )
+        resp = await admin_client.get("/admin/audit", headers={"Authorization": f"Bearer {token}"})
         assert resp.status_code == 200
         data = resp.json()
         assert "audit" in data

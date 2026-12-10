@@ -138,8 +138,12 @@ class TestLookupGuardApi:
         codes = await _unused_codes(3)
         for c in codes[:2]:
             await client.get(f"/api/retrieve/{c}", headers={"X-Forwarded-For": "203.0.113.50"})
-        blocked = await client.get(f"/api/retrieve/{codes[2]}", headers={"X-Forwarded-For": "203.0.113.50"})
-        other = await client.get(f"/api/retrieve/{codes[2]}", headers={"X-Forwarded-For": "203.0.113.51"})
+        blocked = await client.get(
+            f"/api/retrieve/{codes[2]}", headers={"X-Forwarded-For": "203.0.113.50"}
+        )
+        other = await client.get(
+            f"/api/retrieve/{codes[2]}", headers={"X-Forwarded-For": "203.0.113.51"}
+        )
         assert blocked.status_code == 429
         assert other.status_code == 404
 

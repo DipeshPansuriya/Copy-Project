@@ -6,12 +6,14 @@ import os
 import pytest
 
 PG_DSN = os.environ.get("CLIP_TEST_PG_DSN")
+TEST_ADMIN_PASSWORD = "test-password-123"  # pragma: allowlist secret  # noqa: S105 - test fixture
 pytestmark = pytest.mark.skipif(not PG_DSN, reason="CLIP_TEST_PG_DSN not set (no test Postgres)")
 
 
 @pytest.fixture
 async def pg_db():
     import asyncpg
+
     from app.db_postgres import Database
 
     conn = await asyncpg.connect(PG_DSN)
@@ -25,9 +27,7 @@ async def pg_db():
 
 class TestPostgresAuditLog:
     async def test_audit_table_and_index_exist(self, pg_db):
-        rows = await pg_db.query(
-            "SELECT tablename FROM pg_tables WHERE tablename = 'audit_log'"
-        )
+        rows = await pg_db.query("SELECT tablename FROM pg_tables WHERE tablename = 'audit_log'")
         assert rows
         idx = await pg_db.query(
             "SELECT indexname FROM pg_indexes WHERE indexname = 'idx_audit_log_timestamp'"
@@ -52,9 +52,10 @@ class TestPostgresAuditLog:
 class TestPostgresEndToEnd:
     async def test_send_and_admin_audit_work_on_postgres(self, monkeypatch):
         import asyncpg
+        from httpx import ASGITransport, AsyncClient
+
         from app.config import Settings, settings
         from app.main import app
-        from httpx import ASGITransport, AsyncClient
 
         conn = await asyncpg.connect(PG_DSN)
         await conn.execute("DROP TABLE IF EXISTS items, audit_log")
@@ -64,7 +65,7 @@ class TestPostgresEndToEnd:
         monkeypatch.setattr(Settings, "pg_dsn", property(lambda self: PG_DSN))
         monkeypatch.setattr(settings, "admin_enabled", True, raising=False)
         monkeypatch.setattr(settings, "admin_username", "testadmin", raising=False)
-        monkeypatch.setattr(settings, "admin_password", "test-password-123", raising=False)
+        monkeypatch.setattr(settings, "admin_password", TEST_ADMIN_PASSWORD, raising=False)
 
         async with app.router.lifespan_context(app):
             transport = ASGITransport(app=app)
@@ -75,7 +76,12 @@ class TestPostgresEndToEnd:
                 got = await c.get(f"/api/retrieve/{code}")
                 assert got.status_code == 200 and got.json()["text"] == "pg hello"
 
-                tok = (await c.post("/admin/login", data={"username": "testadmin", "password": "test-password-123"})).json()["token"]  # pragma: allowlist secret
+                tok = (
+                    await c.post(
+                        "/admin/login",
+                        data={"username": "testadmin", "password": TEST_ADMIN_PASSWORD},
+                    )
+                ).json()["token"]
                 aud = await c.get("/admin/audit", headers={"Authorization": f"Bearer {tok}"})
                 assert aud.status_code == 200, aud.text
                 actions = [r["action"] for r in aud.json()["audit"] if r["code"] == code]

@@ -6,11 +6,8 @@ pytest-asyncio>=0.23
 httpx>=0.29.0
 
 
-# Linting & static analysis (used by .github/workflows/quality.yml)
-black>=26.12.0
-flake8>=7.5.0
-isort>=9.0.2
-mypy>=2.4.1
+# Linting and formatting (used by .github/workflows/quality.yml). Pinned: the format output depends on the version.
+ruff==0.17.6
 
 # Security scanning (used by .github/workflows/security.yml)
 bandit>=1.9.4

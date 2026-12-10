@@ -7,6 +7,7 @@ keep the security guarantees identical — never trust the client Content-Type �
 we fall back to an explicit magic-byte sniffer that covers every format this
 application accepts or rejects.
 """
+
 from __future__ import annotations
 
 import logging
@@ -17,12 +18,10 @@ try:  # pragma: no cover - depends on host libraries
     import magic as _magic
 
     _HAS_LIBMAGIC = True
-except Exception:  # pragma: no cover - depends on host libraries
+except (ImportError, OSError):  # pragma: no cover - depends on host libraries
     _magic = None
     _HAS_LIBMAGIC = False
-    log.warning(
-        "libmagic not available — falling back to built-in magic-byte detection"
-    )
+    log.warning("libmagic not available — falling back to built-in magic-byte detection")
 
 # --- Signature tables -------------------------------------------------------
 

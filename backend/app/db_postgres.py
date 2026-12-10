@@ -3,10 +3,11 @@
 Implements the same interface as db.py (SQLite) so the app can switch
 backends via CLIP_DB_BACKEND=postgres without changing the API layer.
 """
+
 from __future__ import annotations
 
 import time
-from typing import Any, Optional
+from typing import Any
 
 import asyncpg
 
@@ -27,7 +28,7 @@ CREATE TABLE IF NOT EXISTS items (
     downloads       BIGINT NOT NULL DEFAULT 0,
     failed_attempts INTEGER NOT NULL DEFAULT 0,
     locked_until    DOUBLE PRECISION,           -- lockout timestamp (epoch), NULL if not locked
-    password_hash   TEXT                         -- optional bcrypt hash for password-protected clips
+    password_hash   TEXT                         -- optional bcrypt hash (password protected)
 );
 CREATE INDEX IF NOT EXISTS idx_items_expires ON items (expires_at);
 CREATE INDEX IF NOT EXISTS idx_items_locked ON items (locked_until) WHERE locked_until IS NOT NULL;
@@ -52,7 +53,7 @@ class Database:
 
     def __init__(self, dsn: str | None = None) -> None:
         self._dsn = dsn
-        self._pool: Optional[asyncpg.Pool] = None
+        self._pool: asyncpg.Pool | None = None
 
     async def connect(self) -> None:
         self._pool = await asyncpg.create_pool(
@@ -70,12 +71,14 @@ class Database:
             self._pool = None
 
     async def execute(self, sql: str, params: tuple[Any, ...] = ()) -> None:
-        assert self._pool is not None
+        if self._pool is None:
+            raise RuntimeError("database pool is not connected")
         async with self._pool.acquire() as conn:
             await conn.execute(sql, *params)
 
     async def query(self, sql: str, params: tuple[Any, ...] = ()) -> list[dict[str, Any]]:
-        assert self._pool is not None
+        if self._pool is None:
+            raise RuntimeError("database pool is not connected")
         async with self._pool.acquire() as conn:
             rows = await conn.fetch(sql, *params)
             return [_row_to_dict(r) for r in rows]
@@ -87,13 +90,13 @@ class Database:
         *,
         code: str,
         kind: str,
-        filename: Optional[str],
+        filename: str | None,
         content_type: str,
         size: int,
         object_key: str,
         ttl: int,
         one_shot: bool,
-        password_hash: Optional[str] = None,
+        password_hash: str | None = None,
     ) -> None:
         now = time.time()
         await self.execute(
@@ -103,17 +106,26 @@ class Database:
                  created_at, expires_at, one_shot, downloads, password_hash)
             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10)
             """,
-            (code, kind, filename, content_type, size, object_key, now, now + ttl, one_shot, password_hash),
+            (
+                code,
+                kind,
+                filename,
+                content_type,
+                size,
+                object_key,
+                now,
+                now + ttl,
+                one_shot,
+                password_hash,
+            ),
         )
 
-    async def get_item(self, code: str) -> Optional[dict[str, Any]]:
+    async def get_item(self, code: str) -> dict[str, Any] | None:
         rows = await self.query("SELECT * FROM items WHERE code = $1", (code,))
         return rows[0] if rows else None
 
     async def increment_download(self, code: str) -> None:
-        await self.execute(
-            "UPDATE items SET downloads = downloads + 1 WHERE code = $1", (code,)
-        )
+        await self.execute("UPDATE items SET downloads = downloads + 1 WHERE code = $1", (code,))
 
     async def mark_retrieved(self, code: str) -> None:
         await self.execute(
@@ -123,7 +135,7 @@ class Database:
     async def delete_item(self, code: str) -> None:
         await self.execute("DELETE FROM items WHERE code = $1", (code,))
 
-    async def expired_items(self, now: Optional[float] = None) -> list[dict[str, Any]]:
+    async def expired_items(self, now: float | None = None) -> list[dict[str, Any]]:
         """Items past their TTL, or one-shot items that were already retrieved."""
         now = now or time.time()
         return await self.query(
@@ -172,11 +184,9 @@ class Database:
             (code,),
         )
 
-    async def is_locked(self, code: str) -> tuple[bool, Optional[float]]:
+    async def is_locked(self, code: str) -> tuple[bool, float | None]:
         """Check if item is locked. Returns (is_locked, unlock_time)."""
-        rows = await self.query(
-            "SELECT locked_until FROM items WHERE code = $1", (code,)
-        )
+        rows = await self.query("SELECT locked_until FROM items WHERE code = $1", (code,))
         if not rows:
             return False, None
         locked_until = rows[0]["locked_until"]
@@ -186,9 +196,7 @@ class Database:
         if float(locked_until) > now:
             return True, float(locked_until)
         # Lock expired, clear it
-        await self.execute(
-            "UPDATE items SET locked_until = NULL WHERE code = $1", (code,)
-        )
+        await self.execute("UPDATE items SET locked_until = NULL WHERE code = $1", (code,))
         return False, None
 
     # -- admin methods ------------------------------------------------------
@@ -214,8 +222,13 @@ class Database:
         await self.execute("DELETE FROM items WHERE code = $1", (code,))
         return True
 
-    async def audit_log(self, action: str, code: str | None = None,
-                        ip: str | None = None, user_agent: str | None = None) -> None:
+    async def audit_log(
+        self,
+        action: str,
+        code: str | None = None,
+        ip: str | None = None,
+        user_agent: str | None = None,
+    ) -> None:
         """Record an audit log entry (same contract as the SQLite backend)."""
         await self.execute(
             "INSERT INTO audit_log (action, code, ip_address, timestamp, user_agent) "

@@ -7,17 +7,21 @@
 
 Both implement the same async interface so the rest of the app is agnostic.
 """
+
 from __future__ import annotations
 
 import contextlib
 import io
+import logging
 import os
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import AsyncIterator, Optional
 
 from anyio import to_thread
 
 from .config import settings
+
+log = logging.getLogger("openclip.storage")
 
 
 class Storage:
@@ -26,21 +30,19 @@ class Storage:
     async def put(self, key: str, data: bytes, content_type: str) -> None:
         raise NotImplementedError
 
-    async def put_stream(
-        self, key: str, stream: AsyncIterator[bytes], content_type: str
-    ) -> int:
+    async def put_stream(self, key: str, stream: AsyncIterator[bytes], content_type: str) -> int:
         raise NotImplementedError
 
-    async def get(self, key: str) -> Optional[bytes]:
+    async def get(self, key: str) -> bytes | None:
         raise NotImplementedError
 
-    async def stat(self, key: str) -> Optional[tuple[int, str]]:
+    async def stat(self, key: str) -> tuple[int, str] | None:
         raise NotImplementedError
 
     async def delete(self, key: str) -> None:
         raise NotImplementedError
 
-    async def stream(self, key: str) -> Optional[tuple[AsyncIterator[bytes], int, str]]:
+    async def stream(self, key: str) -> tuple[AsyncIterator[bytes], int, str] | None:
         raise NotImplementedError
 
 
@@ -62,9 +64,7 @@ class LocalStorage(Storage):
 
         await to_thread.run_sync(_write)
 
-    async def put_stream(
-        self, key: str, stream: AsyncIterator[bytes], content_type: str
-    ) -> int:
+    async def put_stream(self, key: str, stream: AsyncIterator[bytes], content_type: str) -> int:
         """Stream chunks directly to disk without loading full file into memory."""
         path = self._path(key)
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -76,10 +76,10 @@ class LocalStorage(Storage):
                 await to_thread.run_sync(fh.write, chunk)
         return total
 
-    async def get(self, key: str) -> Optional[bytes]:
+    async def get(self, key: str) -> bytes | None:
         path = self._path(key)
 
-        def _read() -> Optional[bytes]:
+        def _read() -> bytes | None:
             try:
                 return path.read_bytes()
             except FileNotFoundError:
@@ -87,10 +87,10 @@ class LocalStorage(Storage):
 
         return await to_thread.run_sync(_read)
 
-    async def stat(self, key: str) -> Optional[tuple[int, str]]:
+    async def stat(self, key: str) -> tuple[int, str] | None:
         path = self._path(key)
 
-        def _stat() -> Optional[tuple[int, str]]:
+        def _stat() -> tuple[int, str] | None:
             try:
                 return path.stat().st_size, ""
             except FileNotFoundError:
@@ -102,14 +102,13 @@ class LocalStorage(Storage):
         path = self._path(key)
 
         def _unlink() -> None:
-            try:
+            # An already deleted file is not an error.
+            with contextlib.suppress(FileNotFoundError):
                 path.unlink()
-            except FileNotFoundError:
-                pass  # file already deleted, not an error
 
         await to_thread.run_sync(_unlink)
 
-    async def stream(self, key: str) -> Optional[tuple[AsyncIterator[bytes], int, str]]:
+    async def stream(self, key: str) -> tuple[AsyncIterator[bytes], int, str] | None:
         stat = await self.stat(key)
         if stat is None:
             return None
@@ -136,9 +135,7 @@ class MinioStorage(Storage):
     ) -> None:
         from minio import Minio
 
-        self._client = Minio(
-            endpoint, access_key=access_key, secret_key=secret_key, secure=secure
-        )
+        self._client = Minio(endpoint, access_key=access_key, secret_key=secret_key, secure=secure)
         self._bucket = bucket
 
     def _ensure_bucket_sync(self) -> None:
@@ -160,9 +157,7 @@ class MinioStorage(Storage):
 
         await to_thread.run_sync(_put)
 
-    async def put_stream(
-        self, key: str, stream: AsyncIterator[bytes], content_type: str
-    ) -> int:
+    async def put_stream(self, key: str, stream: AsyncIterator[bytes], content_type: str) -> int:
         """Stream chunks to MinIO using a temp file (MinIO SDK needs seekable stream).
 
         For very large files, this writes chunks to a temp file then streams
@@ -200,8 +195,8 @@ class MinioStorage(Storage):
                 os.unlink(tmp_path)
         return total
 
-    async def get(self, key: str) -> Optional[bytes]:
-        def _get() -> Optional[bytes]:
+    async def get(self, key: str) -> bytes | None:
+        def _get() -> bytes | None:
             from minio.error import S3Error
 
             try:
@@ -216,8 +211,8 @@ class MinioStorage(Storage):
 
         return await to_thread.run_sync(_get)
 
-    async def stat(self, key: str) -> Optional[tuple[int, str]]:
-        def _stat() -> Optional[tuple[int, str]]:
+    async def stat(self, key: str) -> tuple[int, str] | None:
+        def _stat() -> tuple[int, str] | None:
             from minio.error import S3Error
 
             try:
@@ -233,14 +228,13 @@ class MinioStorage(Storage):
         def _delete() -> None:
             from minio.error import S3Error
 
-            try:
+            # An already deleted object is not an error.
+            with contextlib.suppress(S3Error):
                 self._client.remove_object(self._bucket, key)
-            except S3Error:
-                pass  # object already deleted, not an error
 
         await to_thread.run_sync(_delete)
 
-    async def stream(self, key: str) -> Optional[tuple[AsyncIterator[bytes], int, str]]:
+    async def stream(self, key: str) -> tuple[AsyncIterator[bytes], int, str] | None:
         stat = await self.stat(key)
         if stat is None:
             return None
@@ -259,8 +253,8 @@ class MinioStorage(Storage):
                 await to_thread.run_sync(obj.close)
                 try:
                     await to_thread.run_sync(obj.release_conn)
-                except Exception:
-                    pass  # connection release is best-effort cleanup
+                except Exception:  # best-effort cleanup
+                    log.debug("releasing the S3 connection failed (best-effort)", exc_info=True)
 
         return _gen(), size, content_type
 

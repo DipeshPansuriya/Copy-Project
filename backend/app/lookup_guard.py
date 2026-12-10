@@ -10,6 +10,7 @@ State is in process memory (per worker, reset on restart) and bounded. It adds
 no new request or response fields; blocked clients get 429 + Retry-After, the
 same shape the rate limiter already returns.
 """
+
 from __future__ import annotations
 
 import time
@@ -89,7 +90,9 @@ class LookupGuard:
         if len(self._state) < self._max_entries:
             return
         idle = max(window, max_block) * 2
-        for key in [k for k, e in self._state.items() if now - e.last_seen > idle and e.blocked_until <= now]:
+        for key in [
+            k for k, e in self._state.items() if now - e.last_seen > idle and e.blocked_until <= now
+        ]:
             del self._state[key]
         while len(self._state) >= self._max_entries:
             oldest = min(self._state, key=lambda k: self._state[k].last_seen)

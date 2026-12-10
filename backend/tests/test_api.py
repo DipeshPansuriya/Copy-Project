@@ -228,7 +228,7 @@ class TestDeleteEndpoint:
         assert resp.status_code == 404
 
 
-PASSWORD = "s3cret-pass"
+PASSWORD = "s3cret-pass"  # noqa: S105 - test fixture value
 SECRET = b"protected file contents"
 
 # Every endpoint that reads or deletes one item: (method, path, status on success)
@@ -288,8 +288,12 @@ class TestPasswordProtection:
         assert resp.headers["Retry-After"] == "300"
 
         # Locked everywhere, even with the right password.
-        for m, p in (("GET", "/api/retrieve/{}"), ("GET", "/api/file/{}"),
-                     ("GET", "/api/item/{}"), ("DELETE", "/api/item/{}")):
+        for m, p in (
+            ("GET", "/api/retrieve/{}"),
+            ("GET", "/api/file/{}"),
+            ("GET", "/api/item/{}"),
+            ("DELETE", "/api/item/{}"),
+        ):
             resp = await client.request(m, p.format(code), params={"password": PASSWORD})
             assert resp.status_code == 423, (m, p)
 
