@@ -1,9 +1,10 @@
 """OpenClipboard — FastAPI application entrypoint with security hardening."""
+
 from __future__ import annotations
 
 import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -15,7 +16,7 @@ from slowapi.errors import RateLimitExceeded
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import deps
-from .api import items_router, admin_router
+from .api import admin_router, items_router
 from .cache import cache
 from .clientip import parse_trusted_proxies
 from .config import settings, validate_admin_config
@@ -61,10 +62,9 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         purge_task.cancel()
-        try:
+        # The purge task is cancelled on purpose at shutdown.
+        with suppress(asyncio.CancelledError):
             await purge_task
-        except asyncio.CancelledError:  # noqa: E722 - expected during shutdown
-            pass
         await deps.db.close()
         await cache.close()
 
@@ -72,6 +72,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title=settings.app_name, lifespan=lifespan, docs_url="/api/docs")
 
 # --- Security middleware ---------------------------------------------------
+
 
 # 0. Extract X-Clip-Password header into request.state for API to use
 @app.middleware("http")
@@ -149,9 +150,7 @@ async def security_headers(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "no-referrer"
-    response.headers[
-        "Content-Security-Policy"
-    ] = (
+    response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
         "img-src 'self' data: blob:; "
         "style-src 'self' 'unsafe-inline'; "
@@ -177,7 +176,7 @@ async def health() -> dict:
     try:
         stats = await deps.db.stats()
         db_status = "ok"
-    except Exception:
+    except Exception:  # noqa: BLE001 - a health probe maps any failure to "error"
         log.warning("database health check failed")
 
     if await deps.storage_ok():

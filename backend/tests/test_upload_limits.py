@@ -102,7 +102,9 @@ class TestStreamingUpload:
         events: list[str] = []
         storage = _FakeStorage(events)
         with pytest.raises(HTTPException) as exc:
-            await _stream_upload_with_validation(storage, _FakeUpload([], events), "k/k", 1000, "file")
+            await _stream_upload_with_validation(
+                storage, _FakeUpload([], events), "k/k", 1000, "file"
+            )
         assert exc.value.status_code == 422
         assert not any(e.startswith("store") for e in events)
 
@@ -135,7 +137,9 @@ class TestStorageQuota:
         monkeypatch.setattr(settings, "max_total_bytes", used + 1000, raising=False)
         before = _blob_files()
         r = await client.post(
-            "/api/send", data={"kind": "file"}, files={"file": ("big.txt", b"z" * 5000, "text/plain")}
+            "/api/send",
+            data={"kind": "file"},
+            files={"file": ("big.txt", b"z" * 5000, "text/plain")},
         )
         assert r.status_code == 507
         assert _blob_files() == before
@@ -157,7 +161,9 @@ class TestStorageQuota:
     async def test_rejected_image_leaves_no_blob(self, client):
         before = _blob_files()
         r = await client.post(
-            "/api/send", data={"kind": "image"}, files={"file": ("a.png", b"not an image at all", "image/png")}
+            "/api/send",
+            data={"kind": "image"},
+            files={"file": ("a.png", b"not an image at all", "image/png")},
         )
         assert r.status_code == 422
         assert _blob_files() == before

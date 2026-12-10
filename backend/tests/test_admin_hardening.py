@@ -18,10 +18,13 @@ def _fresh_settings(**env) -> str:
         "from app.config import settings;"
         "print(settings.admin_enabled, repr(settings.admin_password))"
     )
-    out = subprocess.run(
+    out = subprocess.run(  # noqa: S603 - fixed argv: this interpreter and a literal -c snippet
         [sys.executable, "-c", code],
-        cwd=BACKEND, env={**clean, "PYTHONPATH": str(BACKEND)},
-        capture_output=True, text=True, check=True,
+        cwd=BACKEND,
+        env={**clean, "PYTHONPATH": str(BACKEND)},
+        capture_output=True,
+        text=True,
+        check=True,
     )
     return out.stdout.strip()
 
@@ -82,9 +85,10 @@ class TestAdminPasswordValidation:
 class TestAdminTokenHeaderOnly:
     @pytest.fixture
     async def admin_client(self, monkeypatch):
+        from httpx import ASGITransport, AsyncClient
+
         from app.config import settings
         from app.main import app
-        from httpx import ASGITransport, AsyncClient
 
         monkeypatch.setattr(settings, "admin_enabled", True, raising=False)
         monkeypatch.setattr(settings, "admin_username", "testadmin", raising=False)
@@ -95,7 +99,9 @@ class TestAdminTokenHeaderOnly:
                 yield ac
 
     async def _token(self, c) -> str:
-        r = await c.post("/admin/login", data={"username": "testadmin", "password": "test-password-123"})  # pragma: allowlist secret
+        r = await c.post(
+            "/admin/login", data={"username": "testadmin", "password": "test-password-123"}
+        )  # pragma: allowlist secret
         return r.json()["token"]
 
     async def test_query_token_rejected(self, admin_client):

@@ -1,14 +1,16 @@
 """Application singletons, wired together in main.py."""
+
 from __future__ import annotations
 
 import asyncio
 
 from slowapi import Limiter
+
 from .clientip import client_ip
 from .config import settings
 from .storage import Storage
 
-db: "DatabaseProtocol" | None = None
+db: DatabaseProtocol | None = None
 storage: Storage | None = None
 
 # Rate limiter keyed by the real client IP (X-Forwarded-For only from trusted
@@ -30,10 +32,19 @@ class DatabaseProtocol:
     async def query(self, sql: str, params: tuple = ()) -> list[dict]:
         raise NotImplementedError
 
-    async def create_item(self, *, code: str, kind: str, filename: str | None,
-                          content_type: str, size: int, object_key: str,
-                          ttl: int, one_shot: bool,
-                          password_hash: str | None = None) -> None:
+    async def create_item(
+        self,
+        *,
+        code: str,
+        kind: str,
+        filename: str | None,
+        content_type: str,
+        size: int,
+        object_key: str,
+        ttl: int,
+        one_shot: bool,
+        password_hash: str | None = None,
+    ) -> None:
         raise NotImplementedError
 
     async def get_item(self, code: str) -> dict | None:
@@ -63,8 +74,13 @@ class DatabaseProtocol:
     async def is_locked(self, code: str) -> tuple[bool, float | None]:
         raise NotImplementedError
 
-    async def audit_log(self, action: str, code: str | None = None,
-                        ip: str | None = None, user_agent: str | None = None) -> None:
+    async def audit_log(
+        self,
+        action: str,
+        code: str | None = None,
+        ip: str | None = None,
+        user_agent: str | None = None,
+    ) -> None:
         raise NotImplementedError
 
     async def list_audit(self, limit: int = 100) -> list[dict]:
@@ -90,12 +106,14 @@ async def storage_ok() -> bool:
 
 
 def get_db() -> DatabaseProtocol:
-    assert db is not None, "app not started"
+    if db is None:
+        raise RuntimeError("app not started")
     return db
 
 
 def get_storage() -> Storage:
-    assert storage is not None, "app not started"
+    if storage is None:
+        raise RuntimeError("app not started")
     return storage
 
 
@@ -103,7 +121,9 @@ def create_database() -> DatabaseProtocol:
     """Factory: create the right database backend based on settings."""
     if settings.db_backend == "postgres":
         from .db_postgres import Database as PostgresDatabase
+
         return PostgresDatabase()
     else:
         from .db import Database as SqliteDatabase
+
         return SqliteDatabase(str(settings.data_dir / "clipboard.db"))

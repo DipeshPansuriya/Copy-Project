@@ -1,4 +1,5 @@
 """HTTP API: send / retrieve / download / delete / stats."""
+
 from __future__ import annotations
 
 import base64
@@ -58,7 +59,9 @@ def _gen_code() -> str:
 
 def _valid_code(code: str) -> bool:
     """Validate code format: 6 digits (0-9)."""
-    return bool(code and len(code) == settings.code_length and all(c in settings.code_chars for c in code))
+    return bool(
+        code and len(code) == settings.code_length and all(c in settings.code_chars for c in code)
+    )
 
 
 def _is_executable(data: bytes) -> bool:
@@ -68,9 +71,7 @@ def _is_executable(data: bytes) -> bool:
     for magic_bytes in EXECUTABLE_MAGIC:
         if data.startswith(magic_bytes):
             return True
-    if data.startswith(SCRIPT_SHEBANGS):
-        return True
-    return False
+    return bool(data.startswith(SCRIPT_SHEBANGS))
 
 
 def _verify_image_mime(data: bytes) -> str:
@@ -252,7 +253,9 @@ async def send(
         raw_name = file.filename  # type: ignore - already checked for None above
         basename = pathlib.PurePath(raw_name).name
         # Remove dangerous characters that pathlib might not strip
-        safe_name = "".join(c for c in basename if c not in ('/', '\\', ':', '*', '?', '"', '<', '>', '|'))
+        safe_name = "".join(
+            c for c in basename if c not in ("/", "\\", ":", "*", "?", '"', "<", ">", "|")
+        )
         filename = urllib.parse.quote(safe_name)
 
     if size == 0:
@@ -299,11 +302,11 @@ async def send(
         ip = client_ip(request)
         user_agent = request.headers.get("user-agent", "")
         await db.audit_log(action="create", code=code, ip=ip, user_agent=user_agent)
-    except Exception:
+    except Exception as exc:
         # Roll back the blob if the metadata row could not be written.
         log.exception("failed to create item metadata, rolling back blob")
         await storage.delete(object_key)
-        raise HTTPException(status_code=500, detail="Failed to store content")
+        raise HTTPException(status_code=500, detail="Failed to store content") from exc
 
     # Generate QR code image for this entry
     qr_url = f"{settings.frontend_host}/?code={code}"
@@ -359,7 +362,9 @@ async def _live_item(code: str, ip: str):
         remaining = int(unlock_time - time.time()) if unlock_time else LOCKOUT_SECONDS
         raise HTTPException(
             status_code=423,
-            detail=f"Item temporarily locked due to failed attempts. Try again in {remaining} seconds.",
+            detail=(
+                f"Item temporarily locked due to failed attempts. Try again in {remaining} seconds."
+            ),
             headers={"Retry-After": str(remaining)},
         )
 
@@ -405,7 +410,9 @@ async def _authorized_item(code: str, password: str | None, ip: str):
         if attempts_row and attempts_row["failed_attempts"] >= MAX_FAILED_ATTEMPTS:
             raise HTTPException(
                 status_code=423,
-                detail=f"Too many failed attempts. Item locked for {LOCKOUT_SECONDS // 60} minutes.",
+                detail=(
+                    f"Too many failed attempts. Item locked for {LOCKOUT_SECONDS // 60} minutes."
+                ),
                 headers={"Retry-After": str(LOCKOUT_SECONDS)},
             )
         raise HTTPException(status_code=401, detail="Incorrect password")
@@ -523,7 +530,7 @@ async def download_file(request: Request, code: str, password: str | None = None
         _payload(),
         media_type=content_type,
         headers={
-            "Content-Disposition": f"{disposition}; filename=\"{filename}\"",
+            "Content-Disposition": f'{disposition}; filename="{filename}"',
             "Content-Length": str(size),
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",

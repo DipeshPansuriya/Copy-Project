@@ -1,42 +1,42 @@
 """Pydantic response models."""
+
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import UTC, datetime
 
 from pydantic import BaseModel
 
 
-def _iso(ts: float | None) -> Optional[str]:
+def _iso(ts: float | None) -> str | None:
     if ts is None:
         return None
-    return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat()
+    return datetime.fromtimestamp(ts, tz=UTC).isoformat()
 
 
 class SendResponse(BaseModel):
     code: str
     kind: str
-    filename: Optional[str] = None
+    filename: str | None = None
     size: int
     ttl: int
     created_at: str
     expires_at: str
     one_shot: bool
     url: str
-    qr_code: Optional[str] = None  # base64-encoded PNG
+    qr_code: str | None = None  # base64-encoded PNG
 
 
 class ItemInfo(BaseModel):
     code: str
     kind: str
-    filename: Optional[str] = None
-    content_type: Optional[str] = None
+    filename: str | None = None
+    content_type: str | None = None
     size: int
     created_at: str
     expires_at: str
     one_shot: bool
-    retrieved_at: Optional[str] = None
+    retrieved_at: str | None = None
     downloads: int
     expired: bool
 
@@ -44,7 +44,7 @@ class ItemInfo(BaseModel):
 class RetrieveResponse(BaseModel):
     item: ItemInfo
     file_url: str
-    text: Optional[str] = None
+    text: str | None = None
 
 
 class StatsResponse(BaseModel):

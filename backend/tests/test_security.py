@@ -131,7 +131,7 @@ class TestLockout:
         code = resp.json()["code"]
 
         # Make 5 wrong password attempts
-        for i in range(5):
+        for _ in range(5):
             resp = await client.get(
                 f"/api/retrieve/{code}",
                 params={"password": "wrongpass"},

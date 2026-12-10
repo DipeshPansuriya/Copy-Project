@@ -1,4 +1,5 @@
 """Runtime configuration. Everything is configurable via environment variables."""
+
 from __future__ import annotations
 
 import os
@@ -20,8 +21,17 @@ class AdminConfigError(RuntimeError):
 
 _MIN_ADMIN_PASSWORD_LEN = 12
 _WEAK_ADMIN_PASSWORDS = {
-    "admin", "administrator", "password", "passw0rd", "changeme", "secret",
-    "letmein", "root", "12345678", "123456789012", "qwertyuiop12",
+    "admin",
+    "administrator",
+    "password",
+    "passw0rd",
+    "changeme",
+    "secret",
+    "letmein",
+    "root",
+    "12345678",
+    "123456789012",
+    "qwertyuiop12",
 }
 
 

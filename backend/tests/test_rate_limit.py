@@ -60,8 +60,8 @@ class TestAppRateLimitConfiguration:
 
     async def test_limiter_attached_to_app(self):
         """app.state.limiter is the shared slowapi limiter."""
-        from app.main import app
         from app import deps
+        from app.main import app
 
         assert app.state.limiter is deps.limiter
 

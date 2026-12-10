@@ -8,13 +8,14 @@ Cached items:
 - Health/stats snapshots (short TTL)
 - Hot clipboard entries (metadata only, short TTL)
 """
+
 from __future__ import annotations
 
 import json
 import logging
 import os
 import time
-from typing import Any, Optional
+from typing import Any
 
 try:
     import redis.asyncio as redis
@@ -31,7 +32,7 @@ class Cache:
     """Async cache with Redis backend, in-memory fallback."""
 
     def __init__(self) -> None:
-        self._redis: Optional[object] = None
+        self._redis: object | None = None
         self._memory: dict[str, tuple[float, Any]] = {}  # key -> (expiry, value)
 
     async def connect(self) -> None:
@@ -42,7 +43,7 @@ class Cache:
         try:
             self._redis = await redis.from_url(redis_url, encoding="utf-8", decode_responses=True)
             await self._redis.ping()
-        except Exception:
+        except Exception:  # noqa: BLE001 - a cache backend error must never fail a request
             log.warning("Redis connection failed, falling back to in-memory cache")
             self._redis = None
 
@@ -50,11 +51,11 @@ class Cache:
         if self._redis is not None:
             try:
                 await self._redis.close()
-            except Exception:
+            except Exception:  # noqa: BLE001 - a cache backend error must never fail a request
                 log.debug("Redis connection close failed (best-effort)")
             self._redis = None
 
-    async def get(self, key: str) -> Optional[Any]:
+    async def get(self, key: str) -> Any | None:
         """Get a value from cache."""
         # Try Redis first
         if self._redis is not None:
@@ -62,7 +63,7 @@ class Cache:
                 raw = await self._redis.get(key)
                 if raw is not None:
                     return json.loads(raw)
-            except Exception:
+            except Exception:  # noqa: BLE001 - a cache backend error must never fail a request
                 log.debug("Redis get failed for key %s, using in-memory cache", key)
         # Fall back to in-memory
         entry = self._memory.get(key)
@@ -83,7 +84,7 @@ class Cache:
             try:
                 await self._redis.setex(key, ttl, payload)
                 return
-            except Exception:
+            except Exception:  # noqa: BLE001 - a cache backend error must never fail a request
                 log.debug("Redis set failed for key %s, using in-memory cache", key)
         self._memory[key] = (expiry, value)
 
@@ -92,7 +93,7 @@ class Cache:
         if self._redis is not None:
             try:
                 await self._redis.delete(key)
-            except Exception:
+            except Exception:  # noqa: BLE001 - a cache backend error must never fail a request
                 log.debug("Redis delete failed for key %s, updating in-memory cache", key)
         self._memory.pop(key, None)
 
@@ -104,7 +105,7 @@ class Cache:
                 if val == 1:
                     await self._redis.expire(key, ttl)
                 return int(val)
-            except Exception:
+            except Exception:  # noqa: BLE001 - a cache backend error must never fail a request
                 log.debug("Redis incr failed for key %s, using in-memory cache", key)
         # In-memory fallback
         entry = self._memory.get(key)

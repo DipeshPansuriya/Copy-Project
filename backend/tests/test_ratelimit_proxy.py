@@ -7,8 +7,12 @@ from starlette.requests import Request
 def _req(peer: str | None, xff: str | None = None) -> Request:
     headers = [(b"x-forwarded-for", xff.encode())] if xff is not None else []
     scope = {
-        "type": "http", "method": "GET", "path": "/", "headers": headers,
-        "client": (peer, 1234) if peer else None, "query_string": b"",
+        "type": "http",
+        "method": "GET",
+        "path": "/",
+        "headers": headers,
+        "client": (peer, 1234) if peer else None,
+        "query_string": b"",
     }
     return Request(scope)
 
@@ -97,9 +101,21 @@ class TestRealAppRateLimit:
         monkeypatch.setattr(settings, "trusted_proxies", "127.0.0.1", raising=False)
         deps.limiter.reset()
         try:
-            a1 = await client.post("/api/send", data={"kind": "text", "text": "a"}, headers={"X-Forwarded-For": "203.0.113.1"})
-            b1 = await client.post("/api/send", data={"kind": "text", "text": "b"}, headers={"X-Forwarded-For": "203.0.113.2"})
-            a2 = await client.post("/api/send", data={"kind": "text", "text": "c"}, headers={"X-Forwarded-For": "203.0.113.1"})
+            a1 = await client.post(
+                "/api/send",
+                data={"kind": "text", "text": "a"},
+                headers={"X-Forwarded-For": "203.0.113.1"},
+            )
+            b1 = await client.post(
+                "/api/send",
+                data={"kind": "text", "text": "b"},
+                headers={"X-Forwarded-For": "203.0.113.2"},
+            )
+            a2 = await client.post(
+                "/api/send",
+                data={"kind": "text", "text": "c"},
+                headers={"X-Forwarded-For": "203.0.113.1"},
+            )
             assert (a1.status_code, b1.status_code, a2.status_code) == (200, 200, 429)
         finally:
             deps.limiter.reset()
@@ -113,8 +129,16 @@ class TestRealAppRateLimit:
         monkeypatch.setattr(settings, "trusted_proxies", "", raising=False)
         deps.limiter.reset()
         try:
-            r1 = await client.post("/api/send", data={"kind": "text", "text": "a"}, headers={"X-Forwarded-For": "9.9.9.1"})
-            r2 = await client.post("/api/send", data={"kind": "text", "text": "b"}, headers={"X-Forwarded-For": "9.9.9.2"})
+            r1 = await client.post(
+                "/api/send",
+                data={"kind": "text", "text": "a"},
+                headers={"X-Forwarded-For": "9.9.9.1"},
+            )
+            r2 = await client.post(
+                "/api/send",
+                data={"kind": "text", "text": "b"},
+                headers={"X-Forwarded-For": "9.9.9.2"},
+            )
             assert (r1.status_code, r2.status_code) == (200, 429)
         finally:
             deps.limiter.reset()
@@ -124,7 +148,15 @@ class TestRealAppRateLimit:
         from app.config import settings
 
         monkeypatch.setattr(settings, "trusted_proxies", "127.0.0.1", raising=False)
-        r = await client.post("/api/send", data={"kind": "text", "text": "ip"}, headers={"X-Forwarded-For": "198.51.100.7"})
+        r = await client.post(
+            "/api/send",
+            data={"kind": "text", "text": "ip"},
+            headers={"X-Forwarded-For": "198.51.100.7"},
+        )
         code = r.json()["code"]
-        rows = [r for r in await deps.db.list_audit(1000) if r["code"] == code and r["action"] == "create"]
+        rows = [
+            r
+            for r in await deps.db.list_audit(1000)
+            if r["code"] == code and r["action"] == "create"
+        ]
         assert rows[0]["ip_address"] == "198.51.100.7"
