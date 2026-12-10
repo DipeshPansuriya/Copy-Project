@@ -75,7 +75,7 @@ class TestPostgresEndToEnd:
                 got = await c.get(f"/api/retrieve/{code}")
                 assert got.status_code == 200 and got.json()["text"] == "pg hello"
 
-                tok = (await c.post("/admin/login", data={"username": "testadmin", "password": "test-password-123"})).json()["token"]
+                tok = (await c.post("/admin/login", data={"username": "testadmin", "password": "test-password-123"})).json()["token"]  # pragma: allowlist secret
                 aud = await c.get("/admin/audit", headers={"Authorization": f"Bearer {tok}"})
                 assert aud.status_code == 200, aud.text
                 actions = [r["action"] for r in aud.json()["audit"] if r["code"] == code]

@@ -95,7 +95,7 @@ class TestAdminTokenHeaderOnly:
                 yield ac
 
     async def _token(self, c) -> str:
-        r = await c.post("/admin/login", data={"username": "testadmin", "password": "test-password-123"})
+        r = await c.post("/admin/login", data={"username": "testadmin", "password": "test-password-123"})  # pragma: allowlist secret
         return r.json()["token"]
 
     async def test_query_token_rejected(self, admin_client):
