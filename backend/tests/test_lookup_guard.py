@@ -96,7 +96,8 @@ async def _unused_codes(n):
         if await deps.db.get_item(code) is None:
             out.append(code)
         if len(out) == n:
-            return out
+            break
+    return out
 
 
 class TestLookupGuardApi:

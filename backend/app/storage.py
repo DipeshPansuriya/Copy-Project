@@ -9,6 +9,7 @@ Both implement the same async interface so the rest of the app is agnostic.
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import os
 from pathlib import Path
@@ -195,10 +196,8 @@ class MinioStorage(Storage):
 
             await to_thread.run_sync(_put_from_file)
         finally:
-            try:
+            with contextlib.suppress(FileNotFoundError):
                 os.unlink(tmp_path)
-            except FileNotFoundError:
-                pass
         return total
 
     async def get(self, key: str) -> Optional[bytes]:

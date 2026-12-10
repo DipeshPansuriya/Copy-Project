@@ -511,7 +511,8 @@ async def download_file(request: Request, code: str, password: str | None = None
                     await storage.delete(row["object_key"])
                     await db.delete_item(code)
                 except Exception:
-                    log.exception("failed to delete one-shot item %s after download", code)
+                    safe_code = code.replace("\r", "").replace("\n", "")
+                    log.exception("failed to delete one-shot item %s after download", safe_code)
 
     disposition = "inline" if row["kind"] in ("text", "image") else "attachment"
     filename = row["filename"] or f"{code}-clipboard"
