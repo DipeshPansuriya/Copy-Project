@@ -16,7 +16,8 @@ permissions:
 jobs:
   secret-scan:
     name: Secret Scanning
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -57,8 +58,9 @@ jobs:
         run: pip-audit -r backend/requirements-dev.txt --strict
 
   dependency-review:
-    name: Dependency Review
-    runs-on: ubuntu-latest
+    name: dependency-review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     if: github.event_name == 'pull_request'
     steps:
       - name: Checkout repository

@@ -14,8 +14,8 @@ permissions:
 
 jobs:
   analyze:
-    name: Analyze (python)
-    runs-on: ubuntu-latest
+    name: analyze (python)
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     # CodeQL uploads results to code scanning, so only this job gets write.
     permissions:
