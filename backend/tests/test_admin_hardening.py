@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 BACKEND = Path(__file__).resolve().parent.parent
+TEST_ADMIN_PASSWORD = "test-password-123"  # pragma: allowlist secret  # noqa: S105 - test fixture
 
 
 def _fresh_settings(**env) -> str:
@@ -92,7 +93,7 @@ class TestAdminTokenHeaderOnly:
 
         monkeypatch.setattr(settings, "admin_enabled", True, raising=False)
         monkeypatch.setattr(settings, "admin_username", "testadmin", raising=False)
-        monkeypatch.setattr(settings, "admin_password", "test-password-123", raising=False)
+        monkeypatch.setattr(settings, "admin_password", TEST_ADMIN_PASSWORD, raising=False)
         async with app.router.lifespan_context(app):
             transport = ASGITransport(app=app)
             async with AsyncClient(transport=transport, base_url="http://testserver") as ac:
@@ -100,8 +101,8 @@ class TestAdminTokenHeaderOnly:
 
     async def _token(self, c) -> str:
         r = await c.post(
-            "/admin/login", data={"username": "testadmin", "password": "test-password-123"}
-        )  # pragma: allowlist secret
+            "/admin/login", data={"username": "testadmin", "password": TEST_ADMIN_PASSWORD}
+        )
         return r.json()["token"]
 
     async def test_query_token_rejected(self, admin_client):

@@ -6,6 +6,7 @@ import os
 import pytest
 
 PG_DSN = os.environ.get("CLIP_TEST_PG_DSN")
+TEST_ADMIN_PASSWORD = "test-password-123"  # pragma: allowlist secret  # noqa: S105 - test fixture
 pytestmark = pytest.mark.skipif(not PG_DSN, reason="CLIP_TEST_PG_DSN not set (no test Postgres)")
 
 
@@ -64,7 +65,7 @@ class TestPostgresEndToEnd:
         monkeypatch.setattr(Settings, "pg_dsn", property(lambda self: PG_DSN))
         monkeypatch.setattr(settings, "admin_enabled", True, raising=False)
         monkeypatch.setattr(settings, "admin_username", "testadmin", raising=False)
-        monkeypatch.setattr(settings, "admin_password", "test-password-123", raising=False)
+        monkeypatch.setattr(settings, "admin_password", TEST_ADMIN_PASSWORD, raising=False)
 
         async with app.router.lifespan_context(app):
             transport = ASGITransport(app=app)
@@ -78,9 +79,9 @@ class TestPostgresEndToEnd:
                 tok = (
                     await c.post(
                         "/admin/login",
-                        data={"username": "testadmin", "password": "test-password-123"},
+                        data={"username": "testadmin", "password": TEST_ADMIN_PASSWORD},
                     )
-                ).json()["token"]  # pragma: allowlist secret
+                ).json()["token"]
                 aud = await c.get("/admin/audit", headers={"Authorization": f"Bearer {tok}"})
                 assert aud.status_code == 200, aud.text
                 actions = [r["action"] for r in aud.json()["audit"] if r["code"] == code]
