@@ -7,7 +7,7 @@ httpx>=0.29.0
 
 
 # Linting and formatting (used by .github/workflows/quality.yml). Pinned: the format output depends on the version.
-ruff==0.17.6
+ruff==0.17.7
 
 # Security scanning (used by .github/workflows/security.yml)
 bandit>=1.9.4
