@@ -5,9 +5,36 @@ Covers: send, retrieve, item info, file download, delete, stats, health.
 
 import base64
 import io
+import struct
+import sys
 import time
+import zlib
 
 import pytest
+
+
+def _read_1bit_png(png: bytes) -> list[list[bool]]:
+    """Strictly parse a 1-bit grayscale PNG into rows of pixels (True = black)."""
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    chunks, pos = [], 8
+    while pos < len(png):
+        (length,) = struct.unpack(">I", png[pos : pos + 4])
+        tag_body = png[pos + 4 : pos + 8 + length]
+        assert zlib.crc32(tag_body) == struct.unpack(">I", png[pos + 8 + length :][:4])[0]
+        chunks.append((tag_body[:4], tag_body[4:]))
+        pos += 12 + length
+    assert [tag for tag, _ in chunks] == [b"IHDR", b"IDAT", b"IEND"]
+    width, height, *fmt = struct.unpack(">IIBBBBB", chunks[0][1])
+    assert fmt == [1, 0, 0, 0, 0]  # 1-bit grayscale, no interlace
+    raw = zlib.decompress(chunks[1][1])
+    stride = (width + 7) // 8 + 1
+    assert len(raw) == stride * height
+    rows = []
+    for y in range(height):
+        line = raw[y * stride : (y + 1) * stride]
+        assert line[0] == 0  # filter type none
+        rows.append([not line[1 + x // 8] >> (7 - x % 8) & 1 for x in range(width)])
+    return rows
 
 
 class TestSendEndpoint:
@@ -29,18 +56,15 @@ class TestSendEndpoint:
         assert data["one_shot"] is False
 
     async def test_send_returns_qr_code_for_retrieve_url(self, client, monkeypatch):
-        """The QR code is a base64 PNG that encodes <frontend_host>/?code=<code>."""
-        from app.api import items
+        """The QR code is a valid PNG of <frontend_host>/?code=<code>, made without Pillow."""
+        import qrcode
+
         from app.config import settings
 
-        encoded = []
-        real_make = items.qrcode.make
+        # Pillow is not a dependency: any import of it must fail here.
+        monkeypatch.setitem(sys.modules, "PIL", None)
+        monkeypatch.setitem(sys.modules, "qrcode.image.pil", None)
 
-        def _spy(data, **kwargs):
-            encoded.append(data)
-            return real_make(data, **kwargs)
-
-        monkeypatch.setattr(items.qrcode, "make", _spy)
         resp = await client.post(
             "/api/send",
             files={"file": ("a.txt", io.BytesIO(b"qr me"), "text/plain")},
@@ -49,9 +73,14 @@ class TestSendEndpoint:
         assert resp.status_code == 200
         data = resp.json()
         assert len(data["code"]) == 6 and data["code"].isdigit()
-        png = base64.b64decode(data["qr_code"], validate=True)
-        assert png.startswith(b"\x89PNG\r\n\x1a\n")
-        assert encoded == [f"{settings.frontend_host}/?code={data['code']}"]
+        pixels = _read_1bit_png(base64.b64decode(data["qr_code"], validate=True))
+
+        expected = qrcode.QRCode(border=4)
+        expected.add_data(f"{settings.frontend_host}/?code={data['code']}")
+        modules = expected.get_matrix()
+        assert pixels == [
+            [dark for dark in row for _ in range(10)] for row in modules for _ in range(10)
+        ]
 
     async def test_send_text_default_ttl(self, client):
         """Text send without ttl uses default."""
