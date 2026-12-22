@@ -10,6 +10,11 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), a
 
 - Admin dashboard UI (`/admin.html`) with overview, entries, audit log sections
 
+### Changed
+
+- QR code PNG is written with the standard library; Pillow is no longer a dependency
+  (advisory CVE-2026-137940 has no fixed release)
+
 ## [1.1.0] - 2026-12-04
 
 ### Security Fixes

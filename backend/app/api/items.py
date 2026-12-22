@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import io
 import logging
 import pathlib
 import secrets
@@ -11,7 +10,6 @@ import time
 import urllib.parse
 import uuid
 
-import qrcode
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response, StreamingResponse
 
@@ -21,6 +19,7 @@ from ..clientip import client_ip
 from ..config import settings
 from ..filetype import detect_mime
 from ..lookup_guard import guard as lookup_guard
+from ..qr import qr_png
 from ..schemas import ItemInfo, RetrieveResponse, SendResponse, StatsResponse, _iso, info_from_row
 
 router = APIRouter(prefix="/api")
@@ -310,9 +309,6 @@ async def send(
 
     # Generate QR code image for this entry
     qr_url = f"{settings.frontend_host}/?code={code}"
-    qr_image = qrcode.make(qr_url, box_size=10, border=4)
-    img_bytes = io.BytesIO()
-    qr_image.save(img_bytes, format="PNG")
 
     # Invalidate stats cache since new item was created
     await cache.delete("stats:snapshot")
@@ -326,7 +322,7 @@ async def send(
         expires_at=_iso(now + ttl),
         one_shot=bool(one_shot),
         url="/",
-        qr_code=base64.b64encode(img_bytes.getvalue()).decode("ascii"),  # base64 PNG
+        qr_code=base64.b64encode(qr_png(qr_url)).decode("ascii"),  # base64 PNG
     )
 
 
