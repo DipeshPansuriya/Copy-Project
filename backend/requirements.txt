@@ -2,9 +2,9 @@
 # FastAPI (BSD-3), Uvicorn (BSD-3), Pydantic (MIT),
 # python-multipart (BSD-3), MinIO client (Apache-2.0), aiosqlite (MIT).
 
-fastapi>=0.168.3
-uvicorn[standard]>=0.56.0
-python-multipart>=0.0.34
+fastapi>=0.170.1
+uvicorn[standard]>=0.58.0
+python-multipart>=0.0.37
 minio>=7.2.20
 aiosqlite>=0.22.1
 # Security
@@ -12,4 +12,4 @@ slowapi>=0.1.10        # rate limiting
 python-magic>=0.4.27  # real file type verification (not trusting MIME from client)
 bcrypt>=4.3.0         # password hashing for optional clip protection
 asyncpg>=0.32.0         # PostgreSQL async driver
-qrcode>=8.2           # QR code generation
+qrcode>=8.3.1           # QR code generation
