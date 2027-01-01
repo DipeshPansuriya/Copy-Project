@@ -84,13 +84,24 @@
     state.file = file;
     const preview = $(`.preview[data-preview]`); // only one visible pane matters
     if (kind === "image") {
-      const url = URL.createObjectURL(file);
-      preview.innerHTML = `<img src="${url}" alt="preview">`;
-      preview.hidden = false;
+      const img = document.createElement("img");
+      img.src = URL.createObjectURL(file);
+      img.alt = "preview";
+      preview.replaceChildren(img);
     } else {
-      preview.innerHTML = `<span class="dropzone__icon">📦</span><div><strong>${escapeHtml(file.name)}</strong><div class="paste-hint">${formatBytes(file.size)}</div></div>`;
-      preview.hidden = false;
+      const icon = document.createElement("span");
+      icon.className = "dropzone__icon";
+      icon.textContent = "📦";
+      const name = document.createElement("strong");
+      name.textContent = file.name;
+      const size = document.createElement("div");
+      size.className = "paste-hint";
+      size.textContent = formatBytes(file.size);
+      const details = document.createElement("div");
+      details.append(name, size);
+      preview.replaceChildren(icon, details);
     }
+    preview.hidden = false;
     resetSendResult();
   }
 
