@@ -60,18 +60,7 @@ fix: reject executable uploads via magic bytes
 security: add TrustedHostMiddleware and CSP headers
 ```
 
-## 4. Branch Protection
-
-The `main` branch is protected:
-
-- Pull requests required before merging
-- At least 1 approving review required
-- Status checks must pass
-- Direct pushes to `main` are blocked
-
-See [BRANCH-POLICY.md](docs/BRANCH-POLICY.md) for details.
-
-## 5. Security
+## 4. Security
 
 - Never commit `.env`, secrets, or credentials.
 - Use `.env.example` as a template for environment variables.

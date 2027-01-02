@@ -9,29 +9,11 @@ Everything here is open source — no proprietary SaaS, no sign-up, no tracking.
 
 ## 🔒 Security & Governance
 
-This repository follows the same branch protection, push policy, and security
-hardening as
-[DipeshPansuriya/MLX_Model_App](https://github.com/DipeshPansuriya/MLX_Model_App).
-
 | Document | Description |
 |----------|-------------|
 | [SECURITY.md](./SECURITY.md) | Security policy, threat model, vulnerability reporting |
-| [docs/GITHUB-POLICY.md](./docs/GITHUB-POLICY.md) | Repository governance and settings |
-| [docs/BRANCH-POLICY.md](./docs/BRANCH-POLICY.md) | Branch protection rules for `main` |
-| [docs/PUSH-POLICY.md](./docs/PUSH-POLICY.md) | Push restrictions and pre-push checks |
-| [docs/REPO-HARDENING-CHECKLIST.md](./docs/REPO-HARDENING-CHECKLIST.md) | Full hardening checklist |
-| [docs/SECURITY-AUDIT.md](./docs/SECURITY-AUDIT.md) | Security audit procedure and 21 checks |
 | [CONTRIBUTING.md](./CONTRIBUTING.md) | How to contribute |
 | [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) | Community code of conduct |
-
-### Branch Protection (`main`)
-
-- Pull requests required before merging
-- 1 approving review required (from CODEOWNER)
-- Status checks must pass (security scan, quality checks, Docker build)
-- Direct pushes to `main` are blocked — for all users including administrators
-- Signed commits required
-- Linear history required
 
 ### Pre-Commit / Pre-Push Hooks
 

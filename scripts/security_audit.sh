@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # security_audit.sh — 21-point security audit for OpenClipboard
-# Replicated from MLX_Model_App's security audit script.
 #
 # Usage:
 #   ./scripts/security_audit.sh --quick   # fast pre-commit check
@@ -61,21 +60,7 @@ else
   fail_check ".gitignore missing"
 fi
 
-# --- 5. Branch protection docs exist -----------------------------------------
-if [ -f "$ROOT/docs/BRANCH-POLICY.md" ]; then
-  pass_check "Branch policy document exists"
-else
-  warn_check "Branch policy document missing"
-fi
-
-# --- 6. Push policy docs exist -----------------------------------------------
-if [ -f "$ROOT/docs/PUSH-POLICY.md" ]; then
-  pass_check "Push policy document exists"
-else
-  warn_check "Push policy document missing"
-fi
-
-# --- 7. Code owners file -----------------------------------------------------
+# --- 5. Code owners file -----------------------------------------------------
 if [ -f "$ROOT/.github/CODEOWNERS" ]; then
   pass_check "CODEOWNERS exists"
 else
