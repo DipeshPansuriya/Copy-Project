@@ -80,3 +80,18 @@ htmlcov/
 *.pem
 *.crt
 *.secrets
+
+# AI Agent and Session Files
+.claude/
+**/.claude/
+.agents/
+.codex/
+.cursor/
+CLAUDE.md
+AGENTS.md
+.github/copilot-instructions.md
+.aider*
+.windsurf*
+.session-*
+.reports/
+.report-*

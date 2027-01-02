@@ -32,22 +32,7 @@ fix: reject executable uploads via magic bytes
 security: add TrustedHostMiddleware and CSP headers
 ```
 
-## 3. Branch Protection (`main`)
-
-The `main` branch is protected — see [BRANCH-POLICY.md](../BRANCH-POLICY.md):
-
-- Pull request required before merging
-- 1 approving review (from a CODEOWNER)
-- Status checks must pass (security, quality, Docker build, PR review)
-- Signed commits required
-- Linear history required
-- Force pushes and deletions blocked
-- Administrators are **not** exempt
-
-Direct pushes to `main` are rejected locally by `.githooks/pre-push` and remotely
-by the branch protection rule.
-
-## 4. Pull Request Process
+## 3. Pull Request Process
 
 1. Create a feature branch from `main`
 2. Implement changes and add/update tests (`pytest tests/`)

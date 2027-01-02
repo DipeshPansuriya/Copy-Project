@@ -4,28 +4,6 @@
 
 OpenClipboard is a self-hosted, temporary pastebin-style service. Security is designed around **capability-based access** (the code) and **automatic data destruction** (TTL expiry + one-shot deletion).
 
-This repository follows the same security hardening as
-[DipeshPansuriya/MLX_Model_App](https://github.com/DipeshPansuriya/MLX_Model_App),
-including branch protection, push restrictions, pre-commit/pre-push hooks,
-secret scanning, and CI/CD security workflows.
-
-## Repository Security Settings
-
-The following GitHub security features are enabled:
-
-| Feature | Status |
-|---------|--------|
-| Branch protection (`main`) | ✅ Enabled |
-| Required approving reviews | 1 |
-| Required status checks | security scan, quality checks, Docker build |
-| Dependabot alerts | ✅ Enabled |
-| Secret scanning | ✅ Enabled |
-| Push protection | ✅ Enabled |
-| Code scanning (CodeQL) | ✅ Enabled |
-| Signed commits | ✅ Required |
-
-See [docs/GITHUB-POLICY.md](./docs/GITHUB-POLICY.md) for full repository governance.
-
 ## 1. Threat Model
 
 | Threat | Actor | Mitigation |
