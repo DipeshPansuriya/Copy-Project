@@ -127,8 +127,8 @@ backend/
   requirements.txt # all open-source deps
   pytest.ini
 scripts/
-  check_secrets.py     # 19-rule secret scanner
-  security_audit.sh    # 21-point security audit
+  check_secrets.py     # secret scanner
+  security_audit.sh    # security audit
   install_hooks.sh     # installs .githooks into git config
 .githooks/
   pre-commit           # secret scan + .env guard + quick audit
